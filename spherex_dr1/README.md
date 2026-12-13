@@ -9,13 +9,13 @@ SPHEREx is a NASA space telescope that takes a low-resolution spectrum (0.75–5
 | [00_download_and_data_products.ipynb](00_download_and_data_products.ipynb) | What SPHEREx and DR1 are; finding images (IRSA SIA); one IRSA cutout with every extension explained (IMAGE, FLAGS, VARIANCE, ZODI, EPSF, WCS-WAVE); per-pixel wavelength and solid angle; the public S3 bucket; byte-range reads; spectral channels; the all-sky cube; what each access route costs | ~30 s / ~15 s | ~12 MB / 11 MB |
 | [01_forced_photometry_spectrum.ipynb](01_forced_photometry_spectrum.ipynb) | Forced PSF photometry of a star and a galaxy in all ~230 DR1 images of each; spectra from 0.75 to 5 µm; check against 2MASS/WISE and against the galaxy's SDSS redshift (Hα, Paα, Brα, 3.3 µm PAH) | ~4 min / ~1 min | ~280 MB / ~65 MB |
 | [02_photoz_with_cigale.ipynb](02_photoz_with_cigale.ipynb) | Aperture photometry of 51 SDSS galaxies in 100 usable channels of the all-sky cube (byte-range read of a strip of one tile); SPHEREx channels added as CIGALE filters; CIGALE photo-z vs SDSS spec-z (NMAD, bias, outliers); best-fit SEDs and redshift likelihood; effect of adding SDSS *ugriz* | ~1.5 min / ~1 min | ~65 MB / ~50 MB (+ ~75 MB CIGALE output in `cigale_run/`) |
-| [03_observing_cadence](03_observing_cadence.ipynb) | Recover observation times from the archive image list and inspect gaps. | ~5–15 s cached | ~0.3 MB / 0.3 MB |
-| [04_line_resolution](04_line_resolution.ipynb) | Compare the [O III] doublet separation with the channel resolving power. | ~5–15 s cached | ~4.2 MB / 4.2 MB |
-| [05_sky_and_flags](05_sky_and_flags.ipynb) | Use flag bits and the zodiacal light model to measure the background. | ~5–15 s cached | ~4.4 MB / 4.4 MB |
-| [06_psf_across_detector](06_psf_across_detector.ipynb) | Map the concentration of the effective point-spread function across a detector. | ~5–15 s cached | ~4.4 MB / 4.4 MB |
-| [07_hits_and_scatter](07_hits_and_scatter.ipynb) | Test whether the scatter decreases with the number of measurements per pixel. | ~5–15 s cached | ~3 MB / 2.1 MB |
-| [08_cube_quality](08_cube_quality.ipynb) | Locate missing planes and compare usable sky fractions across the cube. | ~5–15 s cached | ~60 MB / 47 MB |
-| [09_galaxy_stack](09_galaxy_stack.ipynb) | Compare median infrared spectra of two optically selected SDSS samples. | ~5–15 s cached | ~60 MB / 47 MB |
+| [03_observing_cadence](03_observing_cadence.ipynb) | Group detector records by observation ID to count distinct visits to a star. Plot the gaps to see how observations cluster in time. | ~5–15 s cached | ~0.3 MB / 0.3 MB |
+| [04_line_resolution](04_line_resolution.ipynb) | Shift the two [O III] emission lines to a chosen redshift. Compare their separation with the wavelength resolution of the nearest SPHEREx channel. | ~5–15 s cached | ~4.2 MB / 4.2 MB |
+| [05_sky_and_flags](05_sky_and_flags.ipynb) | Use pixel flags to exclude sources and subtract a model of zodiacal light. Compare how each step changes the mean and median sky brightness. | ~5–15 s cached | ~4.4 MB / 4.4 MB |
+| [06_psf_across_detector](06_psf_across_detector.ipynb) | Measure the fraction of a model point source’s light inside a fixed circle. Map how this fraction changes across a SPHEREx detector. | ~5–15 s cached | ~4.4 MB / 4.4 MB |
+| [07_hits_and_scatter](07_hits_and_scatter.ipynb) | Group sky pixels by their number of observations. Compare the spread in brightness with the decrease expected when averaging independent measurements. | ~5–15 s cached | ~3 MB / 2.1 MB |
+| [08_cube_quality](08_cube_quality.ipynb) | Inspect all 102 wavelength channels in a strip of the sky cube. Compare the fraction of usable pixels with the background spectrum to identify gaps. | ~5–15 s cached | ~60 MB / 47 MB |
+| [09_galaxy_stack](09_galaxy_stack.ipynb) | Split galaxies by optical brightness and compare their median infrared spectra. Track how many galaxies contribute to each wavelength before interpreting the curves. | ~5–15 s cached | ~60 MB / 47 MB |
 
 Runtimes were measured on a NERSC Perlmutter login node; 03–09 give cached times and reuse files from 00–02. Only notebook 02 needs CIGALE.
 

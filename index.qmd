@@ -1,0 +1,16 @@
+---
+pagetitle: Astronomy notebooks
+description: Browse worked Python exercises and survey walkthroughs for astronomy and physics students.
+page-layout: full
+toc: false
+anchor-sections: false
+body-classes: library-home
+filters: [web/library.lua]
+---
+
+::: {#notebook-library}
+:::
+
+```{=html}
+<script src="web/library.js"></script>
+```

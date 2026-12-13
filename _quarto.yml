@@ -1,0 +1,67 @@
+project:
+  type: website
+  output-dir: _site
+  pre-render: python web/library.py
+  post-render: python web/offline.py
+  render:
+    - index.qmd
+    - README.md
+    - euclid_q1/README.md
+    - euclid_q1/??_*.ipynb
+    - spherex_dr1/README.md
+    - spherex_dr1/??_*.ipynb
+    - roman/README.md
+    - roman/??_*.ipynb
+    - rubin_dp2/README.md
+    - rubin_dp2/??_*.ipynb
+    - spt3g_edfs/README.md
+    - spt3g_edfs/??_*.ipynb
+    - kedfs_dr1/README.md
+    - kedfs_dr1/??_*.ipynb
+  resources:
+    - web/library.js
+    - web/sky.svg
+
+website:
+  title: newdata2026
+  favicon: web/orbit.svg
+  search: false
+  repo-url: https://github.com/yomori/newdata2026
+  repo-actions: [source]
+  navbar:
+    logo: web/orbit.svg
+    background: "#102438"
+    foreground: "#f5fafc"
+    right:
+      - href: index.qmd
+        text: Notebook library
+      - href: README.md#getting-started
+        text: Getting started
+      - href: https://github.com/yomori/newdata2026
+        icon: github
+        text: GitHub
+  page-footer:
+    left:
+      - href: index.qmd
+        text: All notebooks
+      - href: README.md#getting-started
+        text: Getting started
+    right: Built with [Quarto](https://quarto.org)
+
+# Use only the outputs already saved in the public notebook sources.
+execute:
+  enabled: false
+
+format:
+  html:
+    theme: default
+    css: web/style.css
+    toc: true
+    toc-depth: 2
+    html-math-method: mathml
+    html-table-processing: none
+    code-copy: true
+    code-overflow: wrap
+    linkcolor: "#086764"
+    mainfont: 'system-ui, sans-serif'
+    fontsize: 17px

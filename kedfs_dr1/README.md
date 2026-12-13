@@ -7,11 +7,11 @@ and run on catalogue statistics alone.
 
 | Notebook | What you do | Published input |
 |---|---|---|
-| [00 · Unique sources](00_download_and_data_products.ipynb) | Count repeat detections and compute the number of sources per square degree. | §5.2.3 and Table 3 |
-| [01 · Clean galaxies](01_clean_galaxies.ipynb) | Use quality and star flags to count clean galaxy candidates. | §5.2.3 |
-| [02 · Magnitude limits](02_magnitude_limit.ipynb) | Compare two samples with limits half a magnitude apart. | Table 2 |
-| [03 · Completeness](03_galaxy_counts.ipynb) | Find where KEDFS counts reach 80% and 50% of a deeper catalogue’s counts. | Table 2 |
-| [04 · Chance matches](04_chance_matches.ipynb) | Predict how often an unrelated source falls within a search radius. | Table 3 |
+| [00 · Unique sources](00_download_and_data_products.ipynb) | Compare the number of detections in overlapping tiles with the number of unique sources. Use the clean survey area to estimate how crowded the field is. | §5.2.3 and Table 3 |
+| [01 · Clean galaxies](01_clean_galaxies.ipynb) | Separate quality cuts from star–galaxy classification. Count clean galaxy candidates and compare the fractions of likely stars and galaxies that pass the quality cuts. | §5.2.3 |
+| [02 · Magnitude limits](02_magnitude_limit.ipynb) | Count clean galaxy candidates down to two different magnitude limits. Read the cumulative curve to see how many extra objects the next half magnitude contributes. | Table 2 |
+| [03 · Completeness](03_galaxy_counts.ipynb) | Compare KEDFS counts with the deeper COSMOS2020 catalogue. Estimate the magnitudes where the counts reach 80% and 50% of the reference level. | Table 2 |
+| [04 · Chance matches](04_chance_matches.ipynb) | Estimate the probability that an unrelated catalogue source falls near a random sky position. Vary the search radius to see how quickly chance matches accumulate. | Table 3 |
 
 The first run caches [Pannella et al.](https://arxiv.org/html/2612.00329v1) in `data/`.
 The examples use the paper’s measured group totals, magnitude bins and survey areas.

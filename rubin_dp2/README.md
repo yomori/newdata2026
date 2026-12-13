@@ -48,11 +48,11 @@ This repository is public and DP2 is proprietary. The notebooks committed here a
 | [02_photoz_vs_specz](02_photoz_vs_specz.ipynb) | DP2 photo-z (6 methods) vs public DESI DR1 redshifts in COSMOS: matching, bias / σ_NMAD / outlier fraction computed in code, dependence on magnitude, 68 % interval coverage, n(z); why this test is not independent of the photo-z training | < 1 min | 46 MB |
 | [03_light_curves](03_light_curves.ipynb) | Difference imaging and the DIA tables; DiaObjects in EDFS; transient (supernova) candidates with forced difference light curves and host-galaxy cutouts; Gaia DR3 RR Lyrae: six-band DP2 light curve, multi-band Lomb–Scargle period vs Gaia, folded light curve | 1–2 min | 16 MB |
 | [04_spt_clusters_red_sequence](04_spt_clusters_red_sequence.ipynb) | SPT-3G EDFS clusters (public, NASA LAMBDA): DP2 colour images, background-subtracted red sequence in r−i vs i, photo-z of red-sequence galaxies vs the SPT redshift | < 1 min | 32 MB |
-| [05_seeing_and_depth](05_seeing_and_depth.ipynb) | Compare seeing and limiting magnitude for visits of the same duration. | ~5–15 s cached | 0.14 MB |
-| [06_pixel_correlations](06_pixel_correlations.ipynb) | Measure horizontal and vertical noise correlations in a masked r-band coadd. | ~5–15 s cached | 1.6 MB |
-| [07_weighted_flux](07_weighted_flux.ipynb) | Combine forced fluxes with inverse-variance weights and test a signal-to-noise cut. | ~5–15 s cached | 0.9 MB |
-| [08_detections_and_forced_flux](08_detections_and_forced_flux.ipynb) | Link EDFS difference detections to forced measurements by object and visit. | ~5–15 s cached | 9.1 MB |
-| [09_photoz_agreement](09_photoz_agreement.ipynb) | Rank COSMOS galaxies by disagreement among six photo-z methods. Requires HATS. | ~5–15 s cached | 1 MB |
+| [05_seeing_and_depth](05_seeing_and_depth.ipynb) | Compare stellar image widths and limiting magnitudes across equal-length visits to COSMOS. Repeat the comparison on darker nights to investigate the role of sky brightness. | ~5–15 s cached | 0.14 MB |
+| [06_pixel_correlations](06_pixel_correlations.ipynb) | Select unflagged sky pixels in a deep r-band image. Measure how strongly their brightness fluctuations are related at different horizontal and vertical separations. | ~5–15 s cached | 1.6 MB |
+| [07_weighted_flux](07_weighted_flux.ipynb) | Combine repeated flux measurements of a faint source, giving more weight to precise visits. Check how a signal-to-noise threshold changes the mean. | ~5–15 s cached | 0.9 MB |
+| [08_detections_and_forced_flux](08_detections_and_forced_flux.ipynb) | Join detections and measurements at fixed positions using both object and visit IDs. Measure how often a change in brightness produces a reported detection. | ~5–15 s cached | 9.1 MB |
+| [09_photoz_agreement](09_photoz_agreement.ipynb) | Compare six photometric redshift estimates for each COSMOS galaxy. Rank the disagreements and inspect which methods differ most. Requires HATS access. | ~5–15 s cached | 1 MB |
 
 \*00–04 give first-run times at NERSC. The shorter exercises 05–09 give cached times and reuse files from 00 and 03.
 All files go to `data/` next to the notebooks (git-ignored), about 110 MB in total. Each notebook fetches what it needs, so they

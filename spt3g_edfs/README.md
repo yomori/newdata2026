@@ -8,16 +8,16 @@ cluster images. All files are public and available from [NASA LAMBDA](https://la
 
 | Notebook | What you do | Cached runtime | Download |
 |---|---|---|---|
-| [00_download_and_data_products](00_download_and_data_products.ipynb) | Read the two FITS catalogues and mask header. Plot detections on the sky. | ~5–10 s | 0.30 MB |
-| [01_euclid_footprint](01_euclid_footprint.ipynb) | Reproduce the EDF-S flags using the binary mask and the sky coordinate transform. | ~5–10 s | 0.30 MB |
-| [02_detection_thresholds](02_detection_thresholds.ipynb) | Count sources passing signal-to-noise cuts in one, two or three bands. | ~5–10 s | 0.12 MB |
-| [03_spectral_indices](03_spectral_indices.ipynb) | Measure the 150–220 GHz slope and separate rising and falling spectra. | ~5–10 s | 0.12 MB |
-| [04_cluster_angular_sizes](04_cluster_angular_sizes.ipynb) | Convert a cluster mass and redshift into a physical and angular radius. | ~5–10 s | 0.06 MB |
-| [05_bright_source_thumbnails](05_bright_source_thumbnails.ipynb) | Find a bright emitter in the separate thumbnail file and compare three bands. | ~5–10 s | 6.8 MB |
-| [06_beam_response](06_beam_response.ipynb) | Calculate the angular scales where the beam suppresses half the power. | ~5–10 s | 2.5 MB |
-| [07_filter_scales](07_filter_scales.ipynb) | Compare cluster detection significance in two filtered maps. | ~5–10 s | 50.6 MB |
-| [08_cluster_stack](08_cluster_stack.ipynb) | Stack 150 GHz cutouts and compare with an offset control. | ~5–10 s | 37.2 MB |
-| [09_cluster_frequency_maps](09_cluster_frequency_maps.ipynb) | Measure the central temperature of one cluster at three frequencies. | ~5–10 s | 111.4 MB |
+| [00_download_and_data_products](00_download_and_data_products.ipynb) | Open the compact source and cluster catalogues, inspect the survey mask and plot detections on the sky. Learn which columns describe brightness and detection significance. | ~5–10 s | 0.30 MB |
+| [01_euclid_footprint](01_euclid_footprint.ipynb) | Measure the sky area selected by the survey mask. Convert catalogue coordinates to pixel positions and check which sources and clusters fall inside. | ~5–10 s | 0.30 MB |
+| [02_detection_thresholds](02_detection_thresholds.ipynb) | Apply a signal-to-noise threshold at 95, 150 and 220 GHz. Compare the number of distinct sources that pass in one, two or all three bands. | ~5–10 s | 0.12 MB |
+| [03_spectral_indices](03_spectral_indices.ipynb) | Calculate how quickly flux density changes between 150 and 220 GHz. Compare the slopes you measure with the catalogue’s indicator of dust emission. | ~5–10 s | 0.12 MB |
+| [04_cluster_angular_sizes](04_cluster_angular_sizes.ipynb) | Estimate a cluster’s physical radius from its mass and redshift. Convert that radius to an angle and compare clusters of similar mass at different distances. | ~5–10 s | 0.06 MB |
+| [05_bright_source_thumbnails](05_bright_source_thumbnails.ipynb) | Follow a catalogue entry to its separate thumbnail file. Compare the same bright source at three frequencies using a common temperature scale. | ~5–10 s | 6.8 MB |
+| [06_beam_response](06_beam_response.ipynb) | Read the beam response in each frequency band. Find the angular scale where smoothing by the telescope leaves half the original fluctuation power. | ~5–10 s | 2.5 MB |
+| [07_filter_scales](07_filter_scales.ipynb) | Measure the detection significance at the same cluster positions using two filter sizes. Compare the stronger response with the result of the full catalogue search. | ~5–10 s | 50.6 MB |
+| [08_cluster_stack](08_cluster_stack.ipynb) | Average small 150 GHz maps centred on cluster candidates. Repeat at shifted positions to check how much of the central signal survives away from clusters. | ~5–10 s | 37.2 MB |
+| [09_cluster_frequency_maps](09_cluster_frequency_maps.ipynb) | Measure the mean temperature within one arcminute of a cluster at three frequencies. Look for a change in the strength of the cold spot near 220 GHz. | ~5–10 s | 111.4 MB |
 
 Cached times include kernel startup on NERSC. The first run adds download time. The ten notebooks
 share about **171 MB** of files in `data/`. Notebooks 00–04 together need only about 0.3 MB.

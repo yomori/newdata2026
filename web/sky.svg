@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="530" height="275" viewBox="0 0 530 275" fill="none">
+  <defs>
+    <pattern id="stars" width="149" height="113" patternUnits="userSpaceOnUse">
+      <path d="M3 41h.5M53 18h.5M111 31h.5M33 95h.5M80 71h.5M135 99h.5" stroke="#c6e5ee" stroke-width="1.6" stroke-linecap="round" opacity=".72"/>
+      <path d="M31 32h.5M69 46h.5M2 2h.5M96 94h.5M69 111h.5M46 63h.5M113 52h.5M24 78h.5M144 68h.5M98 9h.5" stroke="#9ac2cc" stroke-width="1" opacity=".65"/>
+    </pattern>
+    <radialGradient id="haze"><stop stop-color="#27b5b6" stop-opacity=".22"/><stop offset="1" stop-color="#16818b" stop-opacity="0"/></radialGradient>
+    <radialGradient id="halo"><stop stop-color="#ffdb97" stop-opacity=".6"/><stop offset="1" stop-color="#ffc26f" stop-opacity="0"/></radialGradient>
+    <path id="star" d="M0 -11Q1 -1 10 0Q1 1 0 11Q-1 1 -10 0Q-1 -1 0 -11" fill="#fff0d1"/>
+    <g id="cross" stroke="#70cecb" stroke-width="1.2"><path d="M-4 0H4M0 -4V4"/></g>
+  </defs>
+  <ellipse cx="304" cy="140" rx="237" ry="173" fill="url(#haze)"/>
+  <rect width="530" height="275" fill="url(#stars)"/>
+  <g transform="translate(313 143) rotate(-22)" stroke="#63c5cb" stroke-width=".85">
+    <g opacity=".32">
+      <circle r="80"/><circle r="123"/><circle r="163"/><circle r="203"/>
+      <path d="M-260 0H250M0 -216V206M-185 -185L185 185M-185 185L185 -185"/>
+      <circle r="187" stroke-dasharray="1 8" stroke-width="5"/>
+    </g>
+    <circle r="104" stroke-dasharray="2 6" opacity=".75"/>
+    <ellipse rx="159" ry="56" stroke="#88dcd7" opacity=".88"/>
+    <ellipse rx="214" ry="79" stroke-dasharray="3 5" opacity=".66"/>
+    <ellipse rx="213" ry="32" transform="rotate(-18)" opacity=".34"/>
+    <circle r="50" fill="url(#halo)" stroke="none"/>
+    <circle r="26" stroke="#f9cd83" opacity=".44"/><circle r="16" fill="#ffca78" stroke="none"/>
+    <circle cx="-159" r="6" fill="#83e3d9" stroke="none"/><circle cx="0" cy="-56" r="4" fill="#fff5df" stroke="none"/>
+    <circle cx="130" cy="32" r="8" fill="#63cac7" stroke="#103747" stroke-width="2"/>
+    <circle cx="214" r="3" fill="#ffd599" stroke="none"/>
+  </g>
+  <use href="#star" x="113" y="56"/><use href="#star" x="429" y="180"/><use href="#star" transform="translate(257 206) scale(.67)"/>
+  <use href="#cross" x="153" y="125"/><use href="#cross" x="390" y="35"/><use href="#cross" x="475" y="234"/><use href="#cross" x="75" y="230"/>
+</svg>

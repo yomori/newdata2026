@@ -15,12 +15,12 @@ These notebooks show an undergraduate who has never used the data how to get sma
 | [01_cutouts_and_color_images](01_cutouts_and_color_images.ipynb) | The Einstein ring in NGC 6505 in four bands; PSF width VIS vs NISP measured on stars; a native-pixel NISP exposure read from the cloud and reprojected; unsharp masking; colour images; catalogue overlay | 1.2 min / 15 s | 22 MB |
 | [02_photoz_and_spectra](02_photoz_and_spectra.ipynb) | Number counts and depth; n(z) from photo-z; photo-z tested against OzDES spectroscopic redshifts (bias, NMAD, outliers); reliability of Q1 Euclid spectroscopic redshifts; H-alpha emitters and their red-grism spectra | 1.7 min / 10 s | 6 MB |
 | [03_spt_clusters_in_q1](03_spt_clusters_in_q1.ipynb) | The SZ effect; all public SPT cluster catalogues tested against the Q1 footprint; three SPT-3G clusters in EDF-South in the SPT-3G 150 GHz map and in Euclid colour images; photo-z peaks against a control field; red sequences | 2 min / 20 s | 152 MB |
-| [04_blank_apertures](04_blank_apertures.ipynb) | Compare blank aperture sums with the VIS noise map. | ~5–15 s cached | 2.7 MB |
-| [05_source_shapes](05_source_shapes.ipynb) | Measure a source axis ratio from its segmentation footprint. | ~5–15 s cached | 1.4 MB |
-| [06_einstein_radius](06_einstein_radius.ipynb) | Find the Einstein ring of NGC 6505 in a radial profile and check the radius on the image. | ~5–15 s cached | 5.4 MB |
-| [07_colour_and_redshift](07_colour_and_redshift.ipynb) | Compare optical and infrared colour with photometric redshift. | ~5–15 s cached | 4.7 MB |
-| [08_neighbour_density](08_neighbour_density.ipynb) | Map projected galaxy density using fifth neighbours and a field boundary cut. | ~5–15 s cached | 4.7 MB |
-| [09_line_flux](09_line_flux.ipynb) | Estimate a local continuum and integrate a candidate Hα blend. | ~5–15 s cached | 5.1 MB |
+| [04_blank_apertures](04_blank_apertures.ipynb) | Add up the light in empty patches of the Hubble Ultra Deep Field. Compare the scatter with the noise predicted by Euclid’s optical camera. | ~5–15 s cached | 2.7 MB |
+| [05_source_shapes](05_source_shapes.ipynb) | Use the pixels assigned to one detection to measure its long and short axes. Overlay the axes on the image to check the shape. | ~5–15 s cached | 1.4 MB |
+| [06_einstein_radius](06_einstein_radius.ipynb) | Subtract the smooth light of NGC 6505 and look for a peak in concentric rings. Check whether the measured radius follows the lensed arcs. | ~5–15 s cached | 5.4 MB |
+| [07_colour_and_redshift](07_colour_and_redshift.ipynb) | Calculate an optical–infrared colour for galaxies in Fornax. Follow the median colour with redshift and see how much individual galaxies vary around it. | ~5–15 s cached | 4.7 MB |
+| [08_neighbour_density](08_neighbour_density.ipynb) | Estimate local galaxy density from the distance to the fifth neighbour. Exclude incomplete search circles at the edge before mapping crowded regions. | ~5–15 s cached | 4.7 MB |
+| [09_line_flux](09_line_flux.ipynb) | Use a galaxy’s redshift to locate a possible Hα line. Estimate the underlying spectrum on both sides and integrate the excess light. | ~5–15 s cached | 5.1 MB |
 
 Runtimes were measured on a NERSC login node (first run with downloads / later runs with cached data). Notebooks 04–09 use small subsets of the earlier downloads and list cached times only. All ten include saved outputs.
 
