@@ -893,7 +893,7 @@ def good_forced(lc):
 
 # Shared COSMOS query. The cached table must have the same columns for all readers.
 def cosmos_objects():
-    """The complete two-arcminute Object sample from notebook 00."""
+    """Object table within 2' of the COSMOS centre (used by notebooks 00, 06 and 10); data/cosmos_2arcmin_object.parquet."""
     ra, dec = 150.119, 2.206
     columns = ["objectId", "coord_ra", "coord_dec", "tract", "patch", "refBand", "refExtendedness", "ebv",
                "detect_isIsolated"]
@@ -916,7 +916,7 @@ def cosmos_cutout(objects, band="r"):
 
 
 # ---------------------------------------------------------------------------
-# More DP2 products (notebook 00 shows one small example of each)
+# More DP2 products (download_data.py --examples fetches one small example of each; see DATA.md)
 #
 # At NERSC these read the original "Butler" files of the DESC copy (see
 # BUTLER_PATTERNS). On the RSP, products that are in the TAP service are read
@@ -1320,13 +1320,90 @@ def rsp_table_sample(table, filename, where="", top=100):
     return cached_frame(filename, _make)
 
 
-# --- the COSMOS examples of notebook 00 (shared with download_data.py) --------
+# --- the COSMOS examples (shared with download_data.py) ----------------------
 
 COSMOS_CENTER = (150.119, 2.206)
 
 
 def cosmos_tract_patch(objects):
-    """Tract and patch of the Object nearest to the COSMOS centre (the 2' Object sample of notebook 00)."""
+    """Tract and patch of the Object nearest to the COSMOS centre (from the 2' Object sample, cosmos_objects())."""
     ra, dec = COSMOS_CENTER
     nearest = ((objects["coord_ra"] - ra) ** 2 + (objects["coord_dec"] - dec) ** 2).idxmin()
     return int(objects.loc[nearest, "tract"]), int(objects.loc[nearest, "patch"])
+
+
+# ---------------------------------------------------------------------------
+# Samples shared by the short exercises (01-14). Each returns a cached table, so the
+# notebooks and download_data.py read the same files.
+# ---------------------------------------------------------------------------
+
+EDFS_A = (59.2, -49.2)          # centre of the deep drilling field "EDFS a" (DP2 observations page, Table 2)
+EDFS_CENTER = (61.2, -48.5)     # between the "EDFS a" and "EDFS b" pointings
+
+
+def cosmos_objects_12arcmin():
+    """Object table within 12' of the COSMOS centre: positions, star/galaxy columns, and per band
+    (ugrizy) the PSF and cModel fluxes, extendedness and three flags; data/cosmos_12arcmin_object.parquet."""
+    ra, dec = COSMOS_CENTER
+    columns = ["objectId", "coord_ra", "coord_dec", "refBand", "refExtendedness", "refSizeExtendedness",
+               "ebv", "detect_isIsolated", "r_epoch"]
+    for band in BANDS:
+        columns += [f"{band}_{name}" for name in ["psfFlux", "psfFluxErr", "cModelFlux", "cModelFluxErr",
+                                                  "extendedness", "psfFlux_flag", "pixelFlags_saturatedCenter",
+                                                  "pixelFlags_edge"]]
+    return object_cone(ra, dec, 12 * 60, columns, "cosmos_12arcmin_object.parquet")
+
+
+def cosmos_photoz_18arcmin():
+    """DP2 photo-z (all six methods) within 18' of the COSMOS centre, joined by objectId with a few Object
+    columns. Adds i_mag, the i-band magnitude from the 1" GAaP flux (the flux the photo-z were computed from)."""
+    ra, dec = COSMOS_CENTER
+    photoz = photoz_cone(ra, dec, 18 * 60, "cosmos_18arcmin_photoz.parquet")
+    columns = ["objectId", "coord_ra", "coord_dec", "refExtendedness", "i_gaap1p0Flux", "i_gaap1p0FluxErr",
+               "i_cModelFlux", "i_psfFlux_flag", "i_pixelFlags_saturatedCenter"]
+    objects = object_cone(ra, dec, 18 * 60, columns, "cosmos_18arcmin_object_pz.parquet")
+    dp2 = photoz.merge(objects, on="objectId", how="inner")
+    dp2["i_mag"] = njy_to_abmag(dp2["i_gaap1p0Flux"])
+    return dp2
+
+
+def spt_clusters():
+    """The public SPT-3G cluster catalogue of the Euclid Deep Field South (Archipley et al. 2025, NASA LAMBDA).
+
+    Columns used in the notebooks: iau_name, ra, dec, xi (SZ detection significance), redshift,
+    specz (1 = spectroscopic redshift). Adds `label`, a short name used for file names.
+    """
+    from astropy.table import Table
+    path = spt_lambda_file("spt_3g_euclid/spt3g_edfs_cluster_catalog_A25.fits")
+    spt = Table.read(path).to_pandas()
+    spt["iau_name"] = spt["iau_name"].str.decode("utf-8").str.strip()      # FITS text columns arrive as bytes
+    spt["label"] = ["spt_" + name.split()[-1].lower().replace("-", "m") for name in spt["iau_name"]]
+    return spt
+
+
+def cluster_objects(cluster):
+    """DP2 Objects within 6' of an SPT cluster (one row of spt_clusters()): positions, tract/patch,
+    refExtendedness, i-band cModel flux and 1" GAaP fluxes in g r i z; data/<label>_6arcmin_object.parquet."""
+    columns = ["objectId", "coord_ra", "coord_dec", "tract", "patch", "refExtendedness", "i_cModelFlux", "i_cModel_flag"]
+    for band in ["g", "r", "i", "z"]:
+        columns += [f"{band}_gaap1p0Flux", f"{band}_gaap1p0FluxErr", f"{band}_gaapFlux_flag"]
+    return object_cone(cluster["ra"], cluster["dec"], 360, columns, f"{cluster['label']}_6arcmin_object.parquet")
+
+
+def cluster_images(cluster, bands=("g", "r", "i"), size_arcsec=100):
+    """Deep-coadd cutouts (nJy per pixel) centred on an SPT cluster, one per band, trimmed to the same shape.
+
+    Returns a dict band -> 2-D image. The tract and patch come from the Object nearest to the cluster
+    position; the files are data/<label>_deep_coadd_<band>_<size>as.fits.
+    """
+    objects = cluster_objects(cluster)
+    nearest = int(np.argmin(sep_deg(cluster["ra"], cluster["dec"], objects["coord_ra"], objects["coord_dec"])))
+    tract, patch = objects["tract"].iloc[nearest], objects["patch"].iloc[nearest]
+    images = {}
+    for band in bands:
+        path = coadd_cutout(cluster["ra"], cluster["dec"], band, size_arcsec, tract, patch,
+                            f"{cluster['label']}_deep_coadd_{band}_{size_arcsec}as.fits")
+        images[band] = read_cutout(path)["image"]
+    ny = min(image.shape[0] for image in images.values())
+    nx = min(image.shape[1] for image in images.values())
+    return {band: image[:ny, :nx] for band, image in images.items()}

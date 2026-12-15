@@ -1,6 +1,6 @@
 # Roman Space Telescope: data products
 
-Reference page for the Roman notebooks in this folder. Notebook [00](00_download_and_data_products.ipynb) shows every product with one small read and one plot; this page lists the details.
+Reference page for the Roman notebooks in this folder. Notebook [00](00_download_and_data_products.ipynb) gives a short overview; this page lists every product in detail. `python download_data.py --examples` downloads one small example of each.
 Facts were checked on 2026-12-14 against the official documentation (linked in each section) and against the files themselves (array shapes, units, columns and keywords below were read from the files).
 Where something could not be verified, this page says so.
 
@@ -65,7 +65,7 @@ From the [NASA WFI technical page v1.4](https://science.nasa.gov/mission/roman-s
 | Q | Photometric and astrometric performance, LMC bar | 1006 | Nov 9–10 | all 8 filters |
 | R | Defocused imaging before final alignment | 1035 | Sep 14 | F158 |
 
-Programs are shared between datasets: STScI provides a visit list (`visits_<ID>.csv`) per dataset on the [commissioning datasets page](https://roman-docs.stsci.edu/roman-news-hub/roman-commissioning-datasets). The notebooks use F (program 1060 and 1061), G (1049) and O (1088).
+Programs are shared between datasets: STScI provides a visit list (`visits_<ID>.csv`) per dataset on the [commissioning datasets page](https://roman-docs.stsci.edu/roman-news-hub/roman-commissioning-datasets). The notebooks use G (1049); `download_data.py --examples` also fetches files from F (programs 1060 and 1061) and O (1088).
 
 ### How the products relate
 
@@ -82,14 +82,14 @@ MAST groups WFI files into **datasets**: *Detector* (one detector in one exposur
 
 ## Product inventory
 
-Example files are those that `python download_data.py --only 00` saves in `data/` (`<ds>` = `r0106001001001003001_0018_wfi02_f158`, `<sky>` = `r01049_p_v02002001002001_149p03x31y41_f158`).
+Example files are those that `python download_data.py --examples` saves in `data/` (`<ds>` = `r0106001001001003001_0018_wfi02_f158`, `<sky>` = `r01049_p_v02002001002001_149p03x31y41_f158`).
 
-| Product | What it is | Format | Typical size | Where to get it | Example file fetched by `--only 00` |
+| Product | What it is | Format | Typical size | Where to get it | Example file fetched by `--examples` |
 |---|---|---|---|---|---|
 | L1 ramp | all non-destructive reads of one detector in one exposure | ASDF | 400–550 MB | MAST signed link (not public S3) | `<ds>_uncal_header.asdf` (tree), `<ds>_uncal_first512rows.fits` |
 | L1 guide window | small detector windows read every ~0.2 s to guide | ASDF | 3–7 MB | MAST signed link | `r0106001001001003001_9_wfi02_f158_gw.asdf` |
 | L1 FACE | attitude estimates from the guide stars | ASDF | 0.1–0.4 MB | MAST signed link | `r0106001001001003001_9_f158_face.asdf` |
-| L2 calibrated image | count-rate image of one detector, one exposure | ASDF | 210 MB | `stpubdata` `roman/public/<prog>/L2/` | streamed by notebook 00; `<ds>_cal.asdf` with `--full-l2` |
+| L2 calibrated image | count-rate image of one detector, one exposure | ASDF | 210 MB | `stpubdata` `roman/public/<prog>/L2/` | `<ds>_cal.asdf` (whole file) |
 | L2 companions | WCS-only file, preview and thumbnail PNGs | ASDF, PNG | 0.03–1 MB | `.../L2/` | `<ds>_wcs.asdf`, `<ds>_thumb.png` |
 | L3 skycell mosaic | one visit, one filter, resampled onto a fixed sky tile | ASDF | 500 MB | `.../L3/` | `<sky>_coadd_cutout2400.fits`, `<sky>_coadd_header.asdf`, `<sky>_coadd_context.asdf` |
 | L3 association | list of L2 inputs of a mosaic | JSON | 3 kB | `.../L3/` | `<sky>_asn.json` |
@@ -104,7 +104,7 @@ Example files are those that `python download_data.py --only 00` saves in `data/
 | OU2024 pointing tables | all simulated pointings and detector centres | FITS table | 0.75 / 5 MB | same | `Roman_WAS_obseq_11_1_23.fits`, `..._radec.fits` |
 | OU2024 input catalogues | galaxies, stars, transients put into the simulation | Parquet, HDF5 | 2 MB–17 GB | same | `pointsource_10307.parquet`, `ou2024_catalog_schemas.json` |
 
-The MAST query results used to pick these files are saved too (`mast_*.ecsv`). Total: about 135 MB (350 MB with `--full-l2`).
+The MAST query results used to pick these files are saved too (`mast_*.ecsv`). Total: about 350 MB.
 
 ## File names
 
@@ -160,7 +160,7 @@ All WFI images are [ASDF](https://asdf-format.org) files: a YAML text tree (meta
 | `resultantdq` | (n, 4096, 4096) | uint8 | – | optional per-resultant flags (not in the example file) |
 
 Key metadata: `meta.exposure` (`read_pattern`, `nresultants`, `frame_time` 3.16 s, `exposure_time`, `ma_table_name`), `meta.instrument`, `meta.pointing`, `meta.observation`, `meta.guide_star`, `meta.ephemeris`.
-The detector has 32 readout channels of 128 columns, each with its own electronic offset (visible in notebook 00).
+The detector has 32 readout channels of 128 columns, each with its own electronic offset (visible in the first rows fetched by `--examples`).
 
 ```python
 import asdf, helpers
@@ -431,7 +431,7 @@ Caveat: the example frames (β Car, program 1163) have visit type `CGIVST_TDD_SE
 
 ### Calibration reference files
 
-Each MAST Detector dataset also lists the CRDS reference files its processing used (category `REFERENCE`: `dark`, `flat`, `gain`, `linearity`, `readnoise`, `saturation`, `photom`, `epsf`, `distortion`, …; 3 kB to 740 MB). Their names are also in `meta.ref_file`. They sit in a non-public bucket (signed links via MAST) and in [CRDS](https://roman-crds.stsci.edu/). Notebook 00 lists them but downloads none.
+Each MAST Detector dataset also lists the CRDS reference files its processing used (category `REFERENCE`: `dark`, `flat`, `gain`, `linearity`, `readnoise`, `saturation`, `photom`, `epsf`, `distortion`, …; 3 kB to 740 MB). Their names are also in `meta.ref_file`. They sit in a non-public bucket (signed links via MAST) and in [CRDS](https://roman-crds.stsci.edu/). The saved MAST product list (`--examples`) names them; none is downloaded.
 
 ## OpenUniverse2024 simulated products
 
@@ -484,7 +484,7 @@ import helpers
 truth = Table.read(helpers.get_ou_truth_file("H158", 13907, 2), format="ascii.commented_header")
 ```
 
-Caveat: `mag` is not an AB magnitude; AB = `mag` + `ZPTMAG` of the image header (16.80 for H158; checked in notebook 02).
+Caveat: `mag` is not an AB magnitude; AB = `mag` + `ZPTMAG` of the image header (16.80 for H158; checked against GalSim's zero points while preparing these notebooks).
 
 ### OpenUniverse2024 pointing tables
 
@@ -505,7 +505,7 @@ Folder `roman_rubin_cats_v1.1.2_faint/`, one file per HEALPix pixel (nside 32; t
 | File | Rows (10307) | Content |
 |---|---|---|
 | `galaxy_<pix>.parquet` | 3,561,877 | galaxy properties: `galaxy_id`, `ra`, `dec`, `redshift`, `shear1`, `shear2`, `convergence`, bulge (spheroid) and disk half-light radii and ellipticities, `um_source_galaxy_obs_sm`, Milky Way extinction (`MW_av`, `MW_rv`) |
-| `galaxy_flux_<pix>.parquet` | 3,561,877 | fluxes in the 6 Rubin and 8 Roman bands (`roman_flux_H158`, …): photons/s/cm² (checked in notebook 02) |
+| `galaxy_flux_<pix>.parquet` | 3,561,877 | fluxes in the 6 Rubin and 8 Roman bands (`roman_flux_H158`, …): photons/s/cm² (checked against the truth lists while preparing these notebooks) |
 | `galaxy_sed_<pix>.hdf5` | – | low-resolution SEDs (14.5 GB) |
 | `pointsource_<pix>.parquet` | 38,970 | stars: `id`, `ra`, `dec`, `magnorm`, SED file, proper motion, parallax, radial velocity, extinction |
 | `pointsource_flux_<pix>.parquet` | 38,970 | star fluxes in the 6 Rubin bands |
@@ -580,6 +580,8 @@ Found while preparing these notebooks (2026-12-14):
 * L2 files lack `var_rnoise` and `var_flat`; L3 files lack `var_flat` and `var_sky`, although listed in the documentation.
 * Detector catalogues: position columns have no unit metadata. Some columns have no description (`det_template`, `det_significance`, `kron_nomask_flux`, `image_flags2`, `psf_cfit`); the `ellipticity` description has the ratio inverted; the `kron_flux_err` description reads "kron_<band>_flux_err".
 * The `roman_spectra` MAST search endpoint answered HTTP 404.
+* COSMOS F062 photometry (dataset G, 2026-11-12) is 0.13 mag fainter than Pan-STARRS1 r for 19 point sources (0.16 mag fainter than the mean of PS1 g, r, i), consistent with the ice-related throughput loss in F062; do not use prompt photometry for precision work.
+* OpenUniverse2024 was made with pre-launch models (GalSim's Roman PSF and detector model), so it lacks in-flight effects such as the ice film or the pointing oscillation.
 
 ## How to cite
 

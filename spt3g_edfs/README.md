@@ -1,66 +1,32 @@
 # SPT-3G observations of Euclid Deep Field South
 
-How does a cluster look at millimetre wavelengths? The SPT-3G camera on the South Pole Telescope mapped
-this field at 95, 150 and 220 GHz. Start with the two catalogues or go straight to notebook 08 to stack
-cluster images. All files are public and available from [NASA LAMBDA](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_get.html).
+The SPT-3G camera on the South Pole Telescope mapped 57 deg² around Euclid Deep Field South (EDF-S) at 95, 150 and
+220 GHz in late 2024. The public release has temperature maps, a catalogue of 601 compact sources and a catalogue of
+217 galaxy-cluster candidates. Notebook 00 shows what is there; each of the others asks one question of the data.
 
 Data description page: [DATA.md](DATA.md)
 
 ## Notebooks
 
-| Notebook | What you do | Cached runtime | Download |
+| Notebook | What you do | Runtime | Data |
 |---|---|---|---|
-| [00_download_and_data_products](00_download_and_data_products.ipynb) | Take a short tour of every product in the release, from maps and masks to the two catalogues. Read headers and strips of large files without downloading them whole. | ~20 s | 68 MB |
-| [01_euclid_footprint](01_euclid_footprint.ipynb) | Measure the sky area selected by the survey mask. Convert catalogue coordinates to pixel positions and check which sources and clusters fall inside. | ~5–10 s | 0.30 MB |
-| [02_detection_thresholds](02_detection_thresholds.ipynb) | Apply a signal-to-noise threshold at 95, 150 and 220 GHz. Compare the number of distinct sources that pass in one, two or all three bands. | ~5–10 s | 0.12 MB |
-| [03_spectral_indices](03_spectral_indices.ipynb) | Calculate how quickly flux density changes between 150 and 220 GHz. Compare the slopes you measure with the catalogue’s indicator of dust emission. | ~5–10 s | 0.12 MB |
-| [04_cluster_angular_sizes](04_cluster_angular_sizes.ipynb) | Estimate a cluster’s physical radius from its mass and redshift. Convert that radius to an angle and compare clusters of similar mass at different distances. | ~5–10 s | 0.06 MB |
-| [05_bright_source_thumbnails](05_bright_source_thumbnails.ipynb) | Follow a catalogue entry to its separate thumbnail file. Compare the same bright source at three frequencies using a common temperature scale. | ~5–10 s | 6.8 MB |
-| [06_beam_response](06_beam_response.ipynb) | Read the beam response in each frequency band. Find the angular scale where smoothing by the telescope leaves half the original fluctuation power. | ~5–10 s | 2.5 MB |
-| [07_filter_scales](07_filter_scales.ipynb) | Measure the detection significance at the same cluster positions using two filter sizes. Compare the stronger response with the result of the full catalogue search. | ~5–10 s | 50.6 MB |
-| [08_cluster_stack](08_cluster_stack.ipynb) | Average small 150 GHz maps centred on cluster candidates. Repeat at shifted positions to check how much of the central signal survives away from clusters. | ~5–10 s | 37.2 MB |
-| [09_cluster_frequency_maps](09_cluster_frequency_maps.ipynb) | Measure the mean temperature within one arcminute of a cluster at three frequencies. Look for a change in the strength of the cold spot near 220 GHz. | ~5–10 s | 111.4 MB |
+| [00 · What data are there?](00_download_and_data_products.ipynb) | See the main products: the 150 GHz map and the first rows of the source and cluster catalogues. | ~5 s | 38 MB |
+| [01 · Which sources lie inside EDF-S?](01_euclid_footprint.ipynb) | Use the EDF-S mask and the sky coordinates of each source to find which ones lie in the field. | ~5 s | 0.3 MB |
+| [02 · How many sources are detected in more than one band?](02_detection_thresholds.ipynb) | Apply a signal-to-noise threshold and count sources detected in one, two or three bands, with a threshold slider. | ~5 s | 0.1 MB |
+| [03 · Does a source brighten with frequency?](03_spectral_indices.ipynb) | Compute spectral indices between 150 and 220 GHz and separate dusty galaxies from radio sources. | ~5 s | 0.1 MB |
+| [04 · How large does a cluster look on the sky?](04_cluster_angular_sizes.ipynb) | Turn cluster masses and redshifts into radii in Mpc and angles in arcmin. | ~5 s | 0.06 MB |
+| [05 · How does a bright source look in three bands?](05_bright_source_thumbnails.ipynb) | Find the thumbnail images of the brightest source and compare them at 95, 150 and 220 GHz. | ~5 s | 6.8 MB |
+| [06 · Which angular scales survive the beam?](06_beam_response.ipynb) | Find the angular scale at which the telescope's blur removes half of the power in each band. | ~5 s | 2.5 MB |
+| [07 · Which filter size finds a cluster best?](07_filter_scales.ipynb) | Compare the signal-to-noise of strong clusters in maps made with a small and a large filter. | ~5 s | 51 MB |
+| [08 · Can you see faint clusters by stacking?](08_cluster_stack.ipynb) | Average the 150 GHz map around 66 clusters and watch a cold spot appear, with a slider for the number averaged. | ~5 s | 37 MB |
+| [09 · Does a cluster look cold in every band?](09_cluster_frequency_maps.ipynb) | Measure the cold spot of the strongest cluster at 95, 150 and 220 GHz. | ~5 s | 111 MB |
+| [10 · What is the power spectrum of the 150 GHz map?](10_power_spectrum.ipynb) | Fourier-transform a masked map, average the power in rings of multipole and compare the three bands with a dropdown. | ~15 s | 183 MB |
+| [11 · Does the corrected power spectrum match the CMB?](11_power_spectrum_vs_cmb.ipynb) | Divide out the beam and the filtering and compare the spectrum with the Planck best-fit CMB model. | ~5 s | 76 MB |
 
-Cached times include kernel startup on NERSC. The first run adds download time. The ten notebooks
-share about **193 MB** of files in `data/` (about 218 MB to download). Notebooks 01–04 together need only about 0.3 MB.
+Runtimes are for running all cells with the data already downloaded (NERSC login node, measured); the first run adds the download.
 
-## Run one example
+## Getting the data
 
-Open a notebook in this directory with the `newdata2026` kernel and run from the top.
-Each example fetches its own files. For other machines, see the [environment instructions](../README.md#getting-started).
-This set uses NumPy, Astropy, Matplotlib and Requests.
-
-To download ahead of time, run these commands from `spt3g_edfs/` as needed. `--only 00` fetches one
-example of every product described on the data description page, [DATA.md](DATA.md).
-
-```bash
-python download_data.py --list          # files and sizes, counting shared files once
-python download_data.py --only 07 08    # two exercises
-python download_data.py                 # everything used in 00–09
-```
-
-`--outdir PATH` sends files elsewhere. The notebooks use `data/` by default.
-`--force` refreshes selected files. Large maps are compressed on disk and take more memory when opened.
-
-## Reading the products
-
-* **Catalogues** give sky coordinates in degrees. In the source table, `s150` is a flux density in mJy
-  and `sn150` is its signal-to-noise ratio. In the cluster table, `xi` is the detection significance,
-  `theta_core` is the filter radius in arcminutes, and `m500` is in units of $10^{14} M_\odot/h_{70}$.
-  Exclude missing masses and redshifts before computing sizes.
-* **Sky coordinates** come from each FITS header. The temperature maps used here and the EDF-S mask
-  have a ZEA projection. The filtered cluster maps use SFL. Equal array shapes do not imply aligned pixels.
-  The EDF-S mask reproduces the SPT catalogue flags. Check actual [Euclid Q1 coverage](../euclid_q1/03_spt_clusters_in_q1.ipynb)
-  separately for an optical study.
-* **Temperature maps** give CMB temperature fluctuations in µK. Some bright sources were removed from
-  the field maps. Look for their separate thumbnails using `thumb`. A cluster selected on the same maps
-  can have a noise-biased stacked signal.
-* **Beam curves** describe angular smoothing. The archive also provides map transfer functions,
-  apodization masks and noise products for more detailed analyses. [DATA.md](DATA.md) describes
-  every file, column and known issue.
-
-For the methods and data citation, see [Archipley et al. and the corrigendum](https://arxiv.org/abs/2506.00298),
-the [SPT release page](https://pole.uchicago.edu/public/data/edfs25/) and
-[NASA LAMBDA’s product notes](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html).
-For the optical view of these clusters, see [Euclid 03](../euclid_q1/03_spt_clusters_in_q1.ipynb)
-and [Rubin 04](../rubin_dp2/04_spt_clusters_red_sequence.ipynb) (Rubin data rights required).
+Each notebook downloads its files into `data/` on first use. To fetch everything at once (about 320 MB), run `python download_data.py`.
+Options: `--only 07 08` (some notebooks), `--examples` (one example of every product in DATA.md), `--list` (sizes only), `--outdir`, `--force`.
+All files are public on [NASA LAMBDA](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_get.html) (notebook 11 also gets the Planck best-fit spectrum from [IRSA](https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/)); no account is needed.

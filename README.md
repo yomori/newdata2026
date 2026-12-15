@@ -1,43 +1,41 @@
 # newdata2026
 
-**56 Jupyter notebooks across six astronomy datasets.** These exercises assume undergraduate
-physics or astronomy and some Python. You can start with any notebook. Run one cell at a time, check the
-plot or number it produces, then change a parameter in **Things to try**.
+**74 short Jupyter notebooks for six new astronomy datasets**, for people trying data analysis for the first time.
+Every folder starts with `00`, a plain overview of what data are there. Every other notebook asks one question and
+answers it in a few short steps, with one figure (some have a slider to play with). Start anywhere, run one cell at a
+time, then try the changes suggested at the end.
 
-## Pick a short exercise
+## Pick an exercise
 
-| Question | Notebook | Data saved |
-|---|---|---|
-| How large is the Einstein ring around NGC 6505? | [Euclid 06](euclid_q1/06_einstein_radius.ipynb) | 5.4 MB |
-| Can two oxygen lines be resolved? | [SPHEREx 04](spherex_dr1/04_line_resolution.ipynb) | 4.2 MB |
-| How often do two catalogues match by chance? | [Roman 06](roman/06_chance_matches.ipynb) | 1.4 MB |
-| Are neighbouring pixels independent? | [Rubin 06](rubin_dp2/06_pixel_correlations.ipynb) · data rights required | 1.6 MB |
-| Can you see the average signal of faint clusters? | [SPT-3G 08](spt3g_edfs/08_cluster_stack.ipynb) | 37.2 MB |
-| How many galaxies do we gain by going half a magnitude deeper? | [KEDFS 02](kedfs_dr1/02_magnitude_limit.ipynb) | 0.46 MB |
+| Question | Notebook |
+|---|---|
+| How large is the Einstein ring around NGC 6505? | [Euclid 03](euclid_q1/03_einstein_radius.ipynb) |
+| Which emission lines does a galaxy show at its redshift? | [SPHEREx 09](spherex_dr1/09_galaxy_emission_lines.ipynb) |
+| How often do two catalogues match by chance? | [Roman 06](roman/06_chance_matches.ipynb) |
+| Find a variable star's period | [Rubin 11](rubin_dp2/11_rr_lyrae_period.ipynb) · data rights required |
+| What is the power spectrum of the 150 GHz map? | [SPT-3G 10](spt3g_edfs/10_power_spectrum.ipynb) |
+| How many galaxies do we gain by going half a magnitude deeper? | [KEDFS 02](kedfs_dr1/02_magnitude_limit.ipynb) |
 
 Every folder has the same three entry points:
 
-* `00_download_and_data_products.ipynb`: a short tour of every data product, with one small example of each.
+* `00_download_and_data_products.ipynb`: what data are there, and a first look at them.
 * `DATA.md`: the data description page, a complete reference for every file, column, flag and access route.
-* `download_data.py`: downloads the data. `--list` shows what it would fetch, `--only 00` gets one example of every product,
-  and running it with no options gets everything the folder's notebooks use.
+* `download_data.py`: downloads the data. `--list` shows what it would fetch, no option gets everything the folder's
+  notebooks use, and `--examples` gets one small example of every product described in `DATA.md`.
 
 Data description pages: [Euclid Q1](euclid_q1/DATA.md) · [SPHEREx DR1](spherex_dr1/DATA.md) · [Roman](roman/DATA.md) ·
 [Rubin DP2](rubin_dp2/DATA.md) · [SPT-3G EDF-S](spt3g_edfs/DATA.md) · [KEDFS DR1](kedfs_dr1/DATA.md)
 
-Each folder's README links its notebooks and lists runtimes, file sizes and caveats. The notebooks and `download_data.py`
-use the same `helpers.py` to cache files in the folder’s `data/` directory.
-
 ## The datasets
 
-| Folder | Dataset | Public? | Notebook topics |
+| Folder | Dataset | Public? | Notebooks |
 |---|---|---|---|
-| [`euclid_q1/`](euclid_q1/README.md) | **Euclid Quick Release 1** (ESA; March 2025; ~63 deg² in three deep fields at about wide-survey depth). Euclid's larger *DR1 Foundation* came out in November 2026; the same tools apply. | yes, no login (IRSA, AWS S3, ESA archive) | 00 data products and access · 01 cutouts and colour images (the NGC 6505 Einstein ring) · 02 photo-z vs spectroscopic redshifts and red-grism spectra · 03 SPT galaxy clusters seen by Euclid · 04–09 blank apertures, image shapes, Einstein radius, colours, neighbours and line flux |
-| [`spherex_dr1/`](spherex_dr1/README.md) | **SPHEREx Data Release 1** (NASA; 12 Nov 2026; first year of 0.75–5 µm spectral images of the whole sky, 102 channels, plus an all-sky spectral cube). No source catalogue yet. | yes, no login (IRSA, AWS S3) | 00 data products and access · 01 forced photometry: spectra of a star and a galaxy · 02 photometric redshifts with CIGALE · 03–09 observing times, line resolution, flags, PSF, coverage, cube quality and galaxy spectra |
-| [`roman/`](roman/README.md) | **Roman Space Telescope commissioning data** (NASA; launched 2026-08-30; commissioning "prompt" products public in MAST since 2026-12-08). There is no numbered data release ("DR1") yet; survey releases are expected no earlier than late 2027. Also the **OpenUniverse2024** Roman/Rubin simulations. | yes, no login (MAST, AWS S3) | 00 status, data levels, ASDF files, downloads · 01 real catalogue and image in COSMOS · 02 simulated photometry vs truth · 03 GalSim PSF and mock images · 04–09 aperture curves, shapes, chance matches, flux units, counting noise and blending |
-| [`rubin_dp2/`](rubin_dp2/README.md) | **Vera C. Rubin Observatory Data Preview 2** (LSSTCam data from April 2025 – January 2026; "Early DP2" with all catalogues and deep coadds since 27 July 2026, full DP2 planned for 15 December 2026). | **no — Rubin data-rights holders only** (Rubin Science Platform account, or NERSC `lsst` group for the DESC copy) | 00 data products, HATS and access routes · 01 star/galaxy separation, stellar locus, depth, Gaia astrometry · 02 DP2 photo-z vs DESI DR1 · 03 difference imaging, transients and RR Lyrae light curves · 04 red sequences of SPT-3G clusters · 05–09 seeing, pixel correlations, weighted fluxes, detections and photo-z agreement |
-| [`spt3g_edfs/`](spt3g_edfs/README.md) | **South Pole Telescope (SPT-3G) observations of Euclid Deep Field South** at 95, 150 and 220 GHz. [Release and data products](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html) | yes, no login (NASA LAMBDA) | 00–04 files, footprint, detections, spectra and cluster radii · 05–09 thumbnails, beams, filter scales, stacking and frequency maps |
-| [`kedfs_dr1/`](kedfs_dr1/README.md) | **KEDFS** near-infrared source catalogue for Euclid Deep Field South in the Ks band. [DR1 paper](https://arxiv.org/abs/2612.00329) | DR1 not yet in the ESO archive (checked 14 Dec 2026); raw frames public; exercises use the paper's published tables. [Optional local merged catalogue](kedfs_dr1/README.md#using-the-merged-catalogue) | 00 data products and how to get them · 01 clean galaxies · 02 magnitude cuts · 03 completeness · 04 chance matches · 05 unique sources |
+| [`euclid_q1/`](euclid_q1/README.md) | **Euclid Quick Release 1** (ESA; March 2025; ~63 deg² in three deep fields). | yes, no login | 14: colour images, sharpness, an Einstein ring, depth, photometric redshifts, emission lines, SPT clusters |
+| [`spherex_dr1/`](spherex_dr1/README.md) | **SPHEREx Data Release 1** (NASA; 12 Nov 2026; 0.75–5 µm spectral images of the whole sky and an all-sky spectral cube). | yes, no login | 13: observing pattern, sky and flags, spectra of a star and a galaxy, depth, redshifts with CIGALE |
+| [`roman/`](roman/README.md) | **Roman Space Telescope commissioning data** (NASA; public in MAST since 8 Dec 2026; no numbered data release yet) and the **OpenUniverse2024** simulations. | yes, no login | 14: a first image, stars vs galaxies, depth, Gaia astrometry, sharpness, blending, simulated recovery |
+| [`rubin_dp2/`](rubin_dp2/README.md) | **Vera C. Rubin Observatory Data Preview 2** (LSSTCam, April 2025 – January 2026). | **no: Rubin data-rights holders only** | 15: colour pictures, stars vs galaxies, depth, proper motions, photometric redshifts, variable stars, supernovae |
+| [`spt3g_edfs/`](spt3g_edfs/README.md) | **SPT-3G observations of Euclid Deep Field South** at 95, 150 and 220 GHz ([NASA LAMBDA](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html)). | yes, no login | 12: sources and clusters, beams, filters, stacking, power spectra |
+| [`kedfs_dr1/`](kedfs_dr1/README.md) | **KEDFS** Ks-band survey of Euclid Deep Field South ([DR1 paper](https://arxiv.org/abs/2612.00329)). | DR1 not yet in the ESO archive (14 Dec 2026); [merged catalogue details](kedfs_dr1/DATA.md#merged-catalogue) | 6: clean samples, depth, completeness, chance matches |
 
 **Rubin DP2 is proprietary and this repository is public.** The notebooks in `rubin_dp2/` are therefore committed
 *without outputs*, and their text does not quote DP2 measurements. Executed copies are written to
@@ -62,7 +60,7 @@ export PYTHONNOUSERSITE=1
 conda env create -f environment.yml      # or: mamba env create -f environment.yml
 conda activate newdata2026
 python -m ipykernel install --user --name newdata2026 --display-name "Python (newdata2026)"
-./install_cigale.sh                      # only needed for spherex_dr1/02 (CIGALE is not on PyPI)
+./install_cigale.sh                      # only needed for spherex_dr1/12 (CIGALE is not on PyPI)
 ```
 
 `install_cigale.sh` clones CIGALE v2025.1, applies a one-line fix for recent NumPy versions (`np.trapz` was removed;
@@ -111,3 +109,7 @@ generated pages and the temporary notebook list.
   Archive layouts and table names do change between releases, so if a query breaks, check the official
   documentation linked at the top of each notebook.
 * Please cite the data releases and tools you use (each notebook links the relevant papers and acknowledgement pages).
+* Figures use `newdata2026.mplstyle` (LaTeX-style Computer Modern fonts, no LaTeX installation needed). Sliders work
+  when you run a notebook in Jupyter; GitHub and the website show the figure above each slider instead.
+* To run notebooks in batch with `jupyter nbconvert --execute`, pass `--ExecutePreprocessor.timeout=120`: after a slider
+  cell nbconvert can sit idle until its timeout even though the notebook has finished.

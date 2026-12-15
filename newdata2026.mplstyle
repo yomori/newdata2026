@@ -1,0 +1,18 @@
+# Shared figure style for all notebooks: LaTeX-looking text (Computer Modern) without needing a LaTeX install.
+# Use it with:  plt.style.use("../newdata2026.mplstyle")
+# Write symbols in math mode so they use the same font: r"$\mu$m", r"$^\circ$", r"$\mathrm{\AA}$", r"H$\alpha$".
+font.family: serif
+font.serif: cmr10, Computer Modern Roman, DejaVu Serif
+mathtext.fontset: cm
+axes.formatter.use_mathtext: True
+axes.unicode_minus: False
+font.size: 12
+axes.titlesize: 12
+axes.labelsize: 12
+legend.fontsize: 10
+xtick.labelsize: 11
+ytick.labelsize: 11
+figure.dpi: 100
+savefig.dpi: 100
+figure.figsize: 6.4, 4.0
+image.origin: lower

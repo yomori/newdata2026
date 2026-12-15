@@ -27,8 +27,11 @@ def prepare(page):
     # The saved HTML outputs are static tables. Quarto also includes optional
     # notebook widget loaders for these pages, which otherwise need the network.
     html = re.sub(r'<script src="https://cdn\.jsdelivr\.net/npm/(?:jquery|requirejs)@[^>]+></script>', '', html)
+    # Slider widgets only work in a live Jupyter kernel; on the static site the figure above each slider
+    # stands in for it, so drop the (unpinned) widget-manager loader instead of shipping a dead control.
+    html = re.sub(r'<script src="https://cdn\.jsdelivr\.net/npm/@jupyter-widgets/html-manager@[^"]*"[^>]*></script>', '', html)
     html = re.sub(r"<script [^>]*>define\('jquery',[^<]+</script>", '', html)
-    if page.name == "README.html":
+    if page.name in ("README.html", "DATA.html"):
         guide = page.relative_to(SITE).with_suffix(".md")
         title = guide.read_text(encoding="utf-8").splitlines()[0].lstrip("# ")
         if guide.parent == Path("."):

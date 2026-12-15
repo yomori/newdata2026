@@ -2,7 +2,7 @@
 #   conda env create -f environment.yml   (or: mamba env create -f environment.yml)
 #   conda activate newdata2026
 #   python -m ipykernel install --user --name newdata2026 --display-name "Python (newdata2026)"
-# CIGALE (needed only for spherex_dr1/02) is not on PyPI: run ./install_cigale.sh afterwards.
+# CIGALE (needed only for spherex_dr1/12) is not on PyPI: run ./install_cigale.sh afterwards.
 # Versions below are the ones the notebooks were executed with (2026-12); newer ones should also work.
 name: newdata2026
 channels:
@@ -33,6 +33,7 @@ dependencies:
   - beautifulsoup4          # read the KEDFS paper tables
   - tqdm
   - ipykernel
+  - ipywidgets             # sliders in the interactive figures
   - nbconvert
   - pip
   - pip:

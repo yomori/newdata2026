@@ -632,7 +632,7 @@ def get_spectrum(object_id, files):
 
 
 # ---------------------------------------------------------------------------
-# SPT products (notebook 03)
+# SPT products (notebooks 12 and 13)
 # ---------------------------------------------------------------------------
 
 def spt_sz_catalog():
@@ -668,7 +668,7 @@ def cluster_label(iau_name):
     return "spt_" + iau_name.strip().split()[-1][:5].lower()
 
 
-# Small subsets shared by the short notebooks and the offline downloader.
+# Small subsets shared by the notebooks and the offline downloader.
 def hudf_vis(with_noise=False):
     """Paths to a matched VIS image and segmentation map, optionally RMS and flags."""
     centre = SkyCoord(53.1625, -27.7914, unit="deg")
@@ -689,13 +689,13 @@ def ngc6505_vis():
 
 
 def fornax_cone():
-    """The MER + PHZ sample of notebook 02."""
+    """MER + photo-z catalogue of all objects within 8' of the HUDF (EDF-Fornax), about 20,000 rows."""
     centre = SkyCoord(53.1625, -27.7914, unit="deg")
     return mer_phz_cone(centre, 8 * u.arcmin, "edff_8arcmin")
 
 
 def halpha_example():
-    """The strongest of notebook 02's two H-alpha examples and its spectrum."""
+    """The galaxy with the strongest convincing H-alpha line within 8' of the HUDF, and its 1D spectrum."""
     cone = fornax_cone()
     h_mag = ujy_to_abmag(cone["flux_h_templfit"])
     spe = spe_for_objects(cone["object_id"][h_mag < 22.5], "edff_8arcmin_h22.5")
@@ -706,10 +706,121 @@ def halpha_example():
     return top[0], get_spectrum(top[0]["object_id"], files)
 
 
+# ---------------------------------------------------------------------------
+# One-line data access for the short notebooks (each hides the download plumbing)
+# ---------------------------------------------------------------------------
+
+HUDF = SkyCoord(53.1625, -27.7914, unit="deg")       # Hubble Ultra Deep Field, in EDF-Fornax
+NGC6505 = SkyCoord(267.7809, 65.5308, unit="deg")    # the Einstein-ring galaxy, in EDF-North
+
+
+def hudf_cutout(band, kind="science"):
+    """Path to a 60" MER cutout around the HUDF (band 'VIS', 'Y', 'J', 'H', 'G', ...)."""
+    images = find_mer_images(HUDF, "hudf")
+    return mer_cutout(HUDF, band, 60 * u.arcsec, "hudf", images, kind=kind)
+
+
+def hudf_catalogue():
+    """MER + photo-z catalogue of the objects within 1' of the HUDF."""
+    return mer_phz_cone(HUDF, 1 * u.arcmin, "hudf_1arcmin")
+
+
+def ngc6505_cutout(band):
+    """Path to a 120" MER cutout around NGC 6505 (band 'VIS', 'Y', 'J' or 'H')."""
+    images = find_mer_images(NGC6505, "ngc6505")
+    return mer_cutout(NGC6505, band, 120 * u.arcsec, "ngc6505", images)
+
+
+def psf_stars():
+    """Five bright, unsaturated point-like objects near NGC 6505 (18.5 < VIS < 21, > 40" from the galaxy)."""
+    stars = mer_phz_cone(NGC6505, 2.5 * u.arcmin, "ngc6505_stars",
+                         "AND m.point_like_prob > 0.95 AND m.vis_det = 1")
+    return pick_psf_stars(stars, NGC6505)
+
+
+def star_stamp(star, band):
+    """6" x 6" MER cutout (60 x 60 pixels of 0.1") centred on one row of psf_stars()."""
+    images = find_mer_images(NGC6505, "ngc6505")
+    position = SkyCoord(star["ra"], star["dec"], unit="deg")
+    path = mer_cutout(position, band, 6 * u.arcsec, f"star{star['object_id']}", images)
+    return read_image(path)[0]
+
+
+def ozdes_redshifts():
+    """OzDES DR2 spectroscopic redshifts within 1 deg of EDF-Fornax (VizieR J/MNRAS/496/19)."""
+    return vizier_cone("J/MNRAS/496/19", SkyCoord(53.0, -28.1, unit="deg"), 1 * u.deg,
+                       "ozdes_dr2_edff_1deg.ecsv",
+                       columns=["ID", "RAJ2000", "DEJ2000", "z", "q_z", "rmag", "Type"])
+
+
+def ozdes_photoz_pairs():
+    """OzDES redshifts with quality 3 or 4, each matched to the closest Euclid object within 1".
+
+    Returns one row per matched object with z_spec (OzDES), phz_median, phz_classification,
+    point_like_prob and mag_vis (Euclid).
+    """
+    from astropy.table import join
+    ozdes = ozdes_redshifts()
+    reliable = ozdes[((ozdes["q_z"] == 3) | (ozdes["q_z"] == 4)) & (ozdes["z"] > 0.01)]
+    match = match_to_mer(reliable["RAJ2000"], reliable["DEJ2000"], "ozdes_q34")
+    match["sep"] = SkyCoord(match["ra"], match["dec"], unit="deg").separation(
+        SkyCoord(reliable["RAJ2000"][match["idx"]], reliable["DEJ2000"][match["idx"]], unit="deg")).arcsec
+    match.sort(["idx", "sep"])
+    match = match[np.unique(match["idx"], return_index=True)[1]]      # closest Euclid object only
+    match["z_spec"] = reliable["z"][match["idx"]]
+    match["mag_vis"] = ujy_to_abmag(match["flux_detection_total"])
+    from astropy.utils.metadata import MergeConflictWarning
+    with warnings.catch_warnings():          # the two tables describe object_id slightly differently
+        warnings.simplefilter("ignore", MergeConflictWarning)
+        pairs = join(match["object_id", "z_spec", "mag_vis", "point_like_prob"],
+                     phz_for_objects(match["object_id"], "ozdes_q34"), keys="object_id")
+    pairs["point_like_prob"] = np.ma.filled(pairs["point_like_prob"], np.nan)
+    pairs["phz_median"] = np.ma.filled(pairs["phz_median"], np.nan)
+    return pairs
+
+
+def spt_cluster(rank=0):
+    """The SPT-3G EDF-S cluster with the rank-th highest significance inside Q1 (0, 1 or 2 are cached)."""
+    from astropy.table import Table
+    catalog = Table.read(spt_lambda_file("spt_3g_euclid/spt3g_edfs_cluster_catalog_A25.fits"))
+    row = top_spt3g_clusters_in_q1(catalog, read_moc(get_q1_moc()), n=rank + 1)[rank]
+    result = {name: float(row[name]) for name in ["ra", "dec", "xi", "redshift", "m500"]}
+    result["iau_name"] = str(row["iau_name"]).strip()
+    return result
+
+
+def spt_cutout(centre, size):
+    """Square cutout of the SPT-3G EDF-S 150 GHz map (CMB temperature in micro-K, 0.25' pixels)."""
+    from astropy.nddata import Cutout2D
+    from astropy.wcs import WCS, FITSFixedWarning
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FITSFixedWarning)
+        data, header = fits.getdata(spt_lambda_file("spt_3g_euclid/coadd_map_ZEA_150GHz.fits.gz"), header=True)
+        return Cutout2D(data, centre, size, wcs=WCS(header)).data
+
+
+def spt_cluster_images(cluster):
+    """3' MER cutouts of an spt_cluster() in VIS, Y and H, converted to micro-Jansky per pixel."""
+    label = cluster_label(cluster["iau_name"])
+    centre = SkyCoord(cluster["ra"], cluster["dec"], unit="deg")
+    images = find_mer_images(centre, label)
+    result = {}
+    for band in ["VIS", "Y", "H"]:
+        data, header = read_image(mer_cutout(centre, band, 180 * u.arcsec, label, images))
+        result[band] = data * 10 ** ((23.9 - header["MAGZERO"]) / 2.5)
+    return result
+
+
+def spt_cluster_catalogue(cluster):
+    """MER + photo-z catalogue within 8' of an spt_cluster(), VIS-detected objects with VIS < 24."""
+    centre = SkyCoord(cluster["ra"], cluster["dec"], unit="deg")
+    return mer_phz_cone(centre, 8 * u.arcmin, cluster_label(cluster["iau_name"]),
+                        "AND m.vis_det = 1 AND m.flux_detection_total > 0.91")
+
+
 # ===========================================================================
-# Data-product tour (notebook 00): one small example of every Q1 product.
-# These functions were added for the detailed tour; the functions above are
-# unchanged, so notebooks 01-09 behave exactly as before.
+# Data-product examples (download_data.py --examples): one small example of
+# every Q1 product described in DATA.md.
 # ===========================================================================
 
 S3_HTTPS_URL = f"https://{S3_BUCKET}.s3.amazonaws.com/"    # the public bucket over plain https

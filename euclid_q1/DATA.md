@@ -1,7 +1,7 @@
 # Euclid Q1: data products
 
-Reference page for the Euclid Quick Release 1 (Q1) notebooks in this folder. The guided tour with code and plots is
-[00_download_and_data_products.ipynb](00_download_and_data_products.ipynb); this page lists everything in one place.
+Reference page for the Euclid Quick Release 1 (Q1) notebooks in this folder. A short first look at the data is
+[00 · What data are there?](00_download_and_data_products.ipynb); this page lists everything in one place.
 Facts are taken from the official documentation (linked in each section) or read from the files themselves
 (file sizes, HDU layouts, header keywords and column lists were checked on 2026-12-14). Where something could not be verified, this page says so.
 
@@ -54,9 +54,9 @@ MER mosaics -> VMPZ HEALPix masks
 
 ## Product inventory
 
-`--only 00` = the example that `python download_data.py --only 00` saves in `data/`. Sizes are for tile 102044185 or observation 3025.
+`--examples` = the example that `python download_data.py --examples` saves in `data/`. Sizes are for tile 102044185 or observation 3025.
 
-| product | what it is | format | typical size | where to get it | example fetched by `--only 00` |
+| product | what it is | format | typical size | where to get it | example fetched by `--examples` |
 |---|---|---|---|---|---|
 | [MER mosaic](#mer-mosaics) | background-subtracted stack of one tile in one band | FITS image, 19200 × 19200 float32 | 1.5 GB | SIA `euclid_DpdMerBksMosaic`; S3 `q1/MER/<tile>/<camera>/` | `hudf_<band>_science_60as.fits.gz` (8 bands) |
 | [MER RMS map](#mer-rms-and-flag-maps) | 1σ noise per mosaic pixel | FITS image, float32 | 1.5 GB | as above (`dataproduct_subtype = noise`) | `hudf_VIS_noise_60as.fits.gz` |
@@ -123,7 +123,7 @@ Pieces are separated by `_` and `-`. Fields were checked against the headers of 
 * **What:** all VIS, NISP and ground-based (EXT) images overlapping a tile, resampled to a common 0.1″ grid, stacked, and background-subtracted ([MER mosaic card](https://euclid.esac.esa.int/dr/q1/dpdd/merdpd/dpcards/mer_bksmosaic.html)).
 * **How made:** the VIS and NISP pipelines' background models are subtracted before stacking; MER then subtracts a second background (the `BGMOD` file). The mosaic header records the stacking software (`SOFTNAME` = CT_SWarp, `COMBINET` = MEDIAN, `RESAMPT1` = BILINEAR).
 * **Structure:** one primary HDU, 19200 × 19200 float32, TAN projection, ICRS.
-* **Units:** VIS ADU/s, NISP electrons, EXT arbitrary units. Convert with $m_{AB} = -2.5\log_{10}(\text{value}) + $ `MAGZERO`. `MAGZERO` in tile 102044185: VIS 24.6; NISP Y 29.8, J 30.0, H 29.9; DECam g, r, i, z 30.0.
+* **Units:** VIS ADU/s, NISP electrons, EXT arbitrary units. Convert with $m_{AB} = -2.5\log_{10}(\mathrm{value}) + \mathrm{MAGZERO}$. `MAGZERO` in tile 102044185: VIS 24.6; NISP Y 29.8, J 30.0, H 29.9; DECam g, r, i, z 30.0.
 
 | keyword | meaning (file comment) |
 |---|---|
@@ -907,7 +907,7 @@ bits = {k: v for k, v in piece[3].header.items() if k.startswith("MSK_FLAG")}
 
 * **What:** one VIS exposure, not resampled (native 0.1″ pixels, optical distortion still present), not background-subtracted, in ADU ([VIS quad frame card](https://euclid.esac.esa.int/dr/q1/dpdd/visdpd/dpcards/vis_calibratedquadframe.html)).
 * **Files per exposure:** `SWL-DET` (primary + 144 quadrants × `<ccd>.<quadrant>.SCI`, `.RMS`, `.FLG`, each 2048 × 2066), `SWL-BKG` (background, 144 HDUs), `SWL-WGT` (weight map, 144 HDUs), and a `GRD-PSF` file (189 × 189 PSF image per quadrant). Quadrant names: CCD `1-1` … `6-6`, quadrant `E`, `F`, `G`, `H`.
-* **Conversion:** $m_{AB} = -2.5\log_{10}(\mathrm{ADU}) + \mathrm{MAGZEROP} + 2.5\log_{10}(t_{\rm exp})$; electrons = ADU × `GAIN`.
+* **Conversion:** $m_{AB} = -2.5\log_{10}(\mathrm{ADU}) + \mathrm{MAGZEROP} + 2.5\log_{10}(t_{\mathrm{exp}})$; electrons = ADU × `GAIN`.
 * **Flags:** VIS bits as in [MER flag bits](#mer-flag-bits). WCS: `RA---TPV` with `PV` distortion terms.
 
 ```python
@@ -1020,24 +1020,24 @@ df = cat.compute()
 | ESA Datalabs | JupyterLab next to the Q1 data | [datalabs.esa.int](https://datalabs.esa.int/) | ESA Cosmos account + approval |
 | ESASky | browse a subset with HiPS maps | [sky.esa.int](https://sky.esa.int/) | no |
 
-Live lists: notebook 00, section 25, prints the IRSA tables, collections and the ESA tables (saved in `irsa_tap_euclid_tables.ecsv`, `irsa_euclid_collections.ecsv`, `esa_archive_q1_tables.ecsv`).
+Live lists: `python download_data.py --examples` saves the IRSA tables, collections and the ESA tables (in `irsa_tap_euclid_tables.ecsv`, `irsa_euclid_collections.ecsv`, `esa_archive_q1_tables.ecsv`).
 
-Gotchas: IRSA column names are lower case and RA/Dec are `ra`, `dec`; ESA uses `right_ascension`, `declination`. IRSA TAP uploads accept numeric columns only. The cutout service fails on multi-extension files (single exposures): read those with `fsspec`/`s3fs` partial reads (`helpers.calibrated_frame_piece`). Archives can be slow or down for a while; the helpers retry.
+Gotchas: IRSA column names are lower case and RA/Dec are `ra`, `dec`; ESA uses `right_ascension`, `declination`. IRSA TAP uploads accept numeric columns only. The cutout service fails on multi-extension files (single exposures): read those with `fsspec`/`s3fs` partial reads (`helpers.calibrated_frame_piece`). Archives can be slow or down for a while; the helpers retry, and for VizieR they fall back to the CfA mirror (`vizier.cfa.harvard.edu`) when the CDS server fails.
 
 ## Units and conventions
 
 | quantity | convention | source |
 |---|---|---|
 | catalogue fluxes | µJy; $m_{AB} = -2.5\log_{10}(F/\mu\mathrm{Jy}) + 23.9$ | photometry cookbook |
-| MER mosaics | VIS ADU/s, NISP electrons, EXT arbitrary; $m_{AB} = -2.5\log_{10}(\text{value}) + $ `MAGZERO` | MER mosaic card |
-| VIS exposures | ADU; `MAGZEROP` + $2.5\log_{10}t_{\rm exp}$; electrons = ADU × `GAIN` | VIS card |
+| MER mosaics | VIS ADU/s, NISP electrons, EXT arbitrary; $m_{AB} = -2.5\log_{10}(\mathrm{value}) + \mathrm{MAGZERO}$ | MER mosaic card |
+| VIS exposures | ADU; `MAGZEROP` + $2.5\log_{10}t_{\mathrm{exp}}$; electrons = ADU × `GAIN` | VIS card |
 | NISP exposures | electrons; `ZPAB` per detector | NIR card, headers |
 | 1D spectra | flux density erg s⁻¹ cm⁻² Å⁻¹ × `FSCALE`; wavelength Å | SIR card |
 | line fluxes, luminosities | erg s⁻¹ cm⁻²; erg s⁻¹; equivalent widths in Å | SPE card |
 | surface brightness | mag arcsec⁻² (`mu_max`, `mumax_minus_mag`) | MER catalogue card |
 | physical parameters | $\log_{10}(M/M_\odot)$, $\log_{10}$(SFR / $M_\odot$ yr⁻¹) | PHZ L3 card |
 | coordinates | ICRS degrees (`RADESYS` = ICRS); mosaics TAN; VIS and NISP exposures TPV | headers |
-| HEALPix | NESTED, celestial; VMPZ $N_{\rm side}$ = 16384; MOCs in NUNIQ coding | headers |
+| HEALPix | NESTED, celestial; VMPZ $N_{\mathrm{side}}$ = 16384; MOCs in NUNIQ coding | headers |
 | times | `DATE-OBS` UTC (`TIMESYS` = UTC), `MJD-OBS` | headers |
 | magnitudes | AB everywhere (VMPZ depths, `MAGZERO`, `ZPAB`) | headers |
 
@@ -1055,6 +1055,16 @@ From the [Q1 known issues](https://euclid.esac.esa.int/dr/q1/expsup/Ch15.S2.html
 * The `TILE_ID` keyword in the SPE lines file of tile 102044185 holds a placeholder value (−9223372036854775808).
 * SPE line names in the reference line list are cut to 8 characters, and `spe_line_id` does not match between the line measurements and the line list (object checked); the SPE PDF values are mostly negative with some NaN (scale undocumented).
 * IRSA's `euclid_q1_spectro_model_catalog_spe_lines_catalog` repeats the 128-line list once for each of the 292 tiles with SPE results (37,376 rows); use `SELECT DISTINCT`.
+
+## Other data used by the notebooks
+
+| data | used in | where | size | reference |
+|---|---|---|---|---|
+| OzDES DR2 spectroscopic redshifts (quality flags `q_z` 3–4: more than 95% reliable; 6 = star) | 09 | VizieR `J/MNRAS/496/19` (`helpers.ozdes_redshifts`) | 0.35 MB within 1° of EDF-Fornax | [Lidman et al. 2020](https://arxiv.org/abs/2006.00449) |
+| SPT-3G EDF-S cluster catalogue (`xi` = detection significance, `redshift` = −1 if unknown, `m500` in 10¹⁴ M☉/h₇₀) | 12, 13 | [NASA LAMBDA](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html) `spt_3g_euclid/spt3g_edfs_cluster_catalog_A25.fits` | 0.06 MB | [Archipley et al. 2025](https://arxiv.org/abs/2506.00298) |
+| SPT-3G EDF-S 150 GHz map (ZEA projection, 0.25′ pixels, CMB temperature in µK, about 1′ resolution) | 12 | NASA LAMBDA `spt_3g_euclid/coadd_map_ZEA_150GHz.fits.gz` | 37 MB | [Archipley et al. 2025](https://arxiv.org/abs/2506.00298) |
+
+Notebooks 12 and 13 keep the SPT-3G clusters that fall inside Q1 according to the CDS MOC (see [MOC coverage maps](#moc-coverage-maps)) and have a redshift, and use the three with the highest `xi`.
 
 ## How to cite
 

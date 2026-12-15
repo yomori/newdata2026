@@ -1,7 +1,7 @@
 # Rubin Data Preview 2: data products
 
-Reference page for the notebooks in `rubin_dp2/`. Notebook [00](00_download_and_data_products.ipynb) shows one example of each
-product; this page lists the details. Facts come from the official documentation ([dp2.lsst.io](https://dp2.lsst.io), the
+Reference page for the notebooks in `rubin_dp2/`. Notebook [00](00_download_and_data_products.ipynb) gives a short overview,
+and `python download_data.py --examples` fetches one small example of each product; this page lists the details. Facts come from the official documentation ([dp2.lsst.io](https://dp2.lsst.io), the
 schema browser [sdm-schemas.lsst.io/dp2](https://sdm-schemas.lsst.io/dp2.html), Rubin technical notes) or from the files
 themselves (marked "in the file"). DP2 is proprietary: this page quotes no numbers measured from DP2 data.
 
@@ -33,7 +33,7 @@ The NERSC copy (checked that day) holds the EDP2 catalogues and deep coadds and 
 
 ## Product inventory
 
-"Example file" is what `python download_data.py --only 00` writes to `data/` (NERSC route). "–" means no example can be fetched
+"Example file" is what `python download_data.py --examples` writes to `data/` (NERSC route). "–" means no example can be fetched
 at NERSC.
 
 | Product | What it is | Format | Typical size | Where to get it | Example file |
@@ -952,6 +952,31 @@ flux errors in nested light curves, float32 per-band positions and epochs ([Abou
 In DP2 the first 8 digits of a visit number are the observing night `day_obs` (YYYYMMDD), as in the Butler folder names.
 IAU designations: `LSST-DP2-O-<objectId>`, `-S-<sourceId>`, `-DO-<diaObjectId>`, `-DS-<diaSourceId>`, `-SSO-<ssObjectId>`
 ([how to cite](https://dp2.lsst.io/cite/index.html)).
+
+## Data rights and running the notebooks
+
+* **Who may use DP2.** "Only Rubin data rights holders may have an account in the Rubin Science Platform (RSP) and access to
+  Data Preview 2. All scientists and students in the US and Chile, plus named members of international in-kind teams, have
+  Rubin data rights" ([dp2.lsst.io](https://dp2.lsst.io); [data policy](https://rubinobservatory.org/for-scientists/data-products/data-policy)).
+* **Two routes.** Every notebook calls `helpers.configure("nersc")` or `helpers.configure("rsp")`.
+  `"nersc"` needs a NERSC account in the unix group `lsst` (LSST DESC members) and reads the DESC copy (HATS catalogues and deep
+  coadd FITS files, below); **this is the route the notebooks were run with.** `"rsp"` needs an RSP account
+  (https://data.lsst.cloud) and a personal access token (scopes `read:tap`, `read:image`) in the environment variable
+  `RSP_TOKEN` or the file `~/.rsp-token`; never write a token into a notebook. It uses TAP and SODA cutouts; the photo-z
+  (notebooks 09 and 10) are HATS-only and need the RSP Notebook Aspect. **The RSP route was written from the official
+  documentation and API tutorials 102.1–102.3 and has not been tested.**
+* **No outputs on GitHub.** The repository is public and DP2 is proprietary, so the committed notebooks have no outputs and their
+  text quotes no DP2 measurements. Executed copies live only at NERSC in `rubin_dp2/executed/` (git-ignored); `data/` is
+  git-ignored too. Both inherit the group permissions of the repository folder: restrict them (`chmod -R go-rwx`) if that
+  group includes people without Rubin data rights. Execute with `jupyter nbconvert --to notebook --execute
+  --ExecutePreprocessor.kernel_name=newdata2026 --output-dir executed NN_name.ipynb`, and before committing run
+  `jupyter nbconvert --clear-output --inplace rubin_dp2/*.ipynb`.
+* **Packages.** Besides the shared environment: `lsdb` (with `hats`, `nested-pandas`) and `healsparse` (see `EXTRA_PACKAGES.txt`);
+  inside the RSP Notebook Aspect, `lsdb`, `pyvo` and the token are already available.
+* **Caveats for the exercises.** The DP2 photo-z were trained on spectroscopic samples that include DESI DR1, so notebook 09 is a
+  consistency check, not an independent test ([RTN-124](https://rtn-124.lsst.io)). The notebooks do not correct the small
+  offsets from the AB system ([Known issues](#known-issues)). DP2 was taken during commissioning: depth, seeing and cadence vary
+  strongly between fields and are not representative of the LSST.
 
 ## Access routes
 

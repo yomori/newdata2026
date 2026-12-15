@@ -1,6 +1,6 @@
 # SPHEREx DR1: data products
 
-Reference page for SPHEREx Data Release 1 (DR1). The tutorial [00_download_and_data_products.ipynb](00_download_and_data_products.ipynb) shows the basics of each product with real files; this page lists the details. Facts come from the [Explanatory Supplement v2.1](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/SPHEREx_Expsupp.pdf) (cited below as "ES" with section or table number), the [SPHEREx Archive User Guide](https://caltech-ipac.github.io/spherex-archive-documentation/) ("AUG"), the [DR1 overview](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/overview_dr1.html), and the files and archive services themselves (checked on 2026-12-14; marked "file" or "archive").
+Reference page for SPHEREx Data Release 1 (DR1). Notebook [00](00_download_and_data_products.ipynb) gives a short overview of the data; `python download_data.py --examples` saves one small example of every product listed here; this page lists the details. Facts come from the [Explanatory Supplement v2.1](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/SPHEREx_Expsupp.pdf) (cited below as "ES" with section or table number), the [SPHEREx Archive User Guide](https://caltech-ipac.github.io/spherex-archive-documentation/) ("AUG"), the [DR1 overview](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/overview_dr1.html), and the files and archive services themselves (checked on 2026-12-14; marked "file" or "archive").
 
 ## Overview
 
@@ -27,7 +27,7 @@ SPHEREx is a NASA satellite that takes a low-resolution spectrum (0.75–5.0 µm
 
 ## Product inventory
 
-The last column is the example that `python download_data.py --only 00` saves in `data/` (shown in notebook 00).
+The last column is the example that `python download_data.py --examples` saves in `data/`.
 
 | Product | What it is | Format | Typical size | Where to get it | Example in `data/` |
 |---|---|---|---|---|---|
@@ -416,6 +416,7 @@ No route needs an account.
 - Several shapes and names differ between the documentation and the files (calibration caveats above).
 - Do not combine QR2 with DR1/QR3 without the flux corrections; QR2 downloads end in February 2027 (AUG).
 - Archive services sometimes answer with errors or empty tables; retry.
+- The photometry in the notebooks is deliberately simple (one PSF plus a flat background on 11 × 11-pixel stamps; 1-pixel apertures on the cube) and ignores neighbouring sources; the CIGALE filter curves of the cube channels (notebook 12) are approximations built from the channel table. For science-grade spectra use IRSA's Spectrophotometry Tool.
 
 ## How to cite
 

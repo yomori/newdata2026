@@ -4,7 +4,7 @@
 > The paper says they "will be distributed through the ESO Science Archive Facility".
 > The collection DOI [10.18727/archive/117](https://doi.org/10.18727/archive/117) returns "DOI not found",
 > and the ESO archive lists no KEDFS files (`ivoa.ObsCore`) or tables (`tap_cat`).
-> The raw frames of the programme are public. Run section 1 of notebook 00 to check again.
+> The raw frames of the programme are public. Run the first code cell of notebook 00 to check again.
 
 Unless another source is linked, facts come from the DR1 paper,
 [Pannella et al. 2026, arXiv:2612.00329v1](https://arxiv.org/html/2612.00329v1) ("the paper").
@@ -40,7 +40,7 @@ merged catalogue. Together with Euclid's own Y, J and H images it extends the de
 
 ## Product inventory
 
-| Product | What it is | Format | Typical size | Where to get it | Example fetched by `python download_data.py --only 00` |
+| Product | What it is | Format | Typical size | Where to get it | Example fetched by `python download_data.py --examples` |
 |---|---|---|---|---|---|
 | [Tile science images](#tile-science-images) | stacked $K_s$ image of one tile | FITS image | 2.4–2.5 GB | ESO archive (not yet) | none, not public |
 | [Weight maps](#weight-maps) | inverse variance of each pixel | FITS image | not stated | ESO archive (not yet) | none, not public |
@@ -289,6 +289,12 @@ galaxies = cat[(cat.CLEAN == 1) & (cat.STAR_FLAG == 0)]
 ks = galaxies.MAG_AUTO - galaxies.A_KS          # dust-corrected Ks (AB)
 ```
 
+If this file is present, notebooks 01, 02 and 05 use it instead of the published totals and print which input
+they used: `helpers.source_groups()` groups sources by `CLEAN` and `STAR_FLAG` (01), `helpers.galaxies_per_bin()`
+bins `MAG_AUTO - A_KS` of clean galaxy candidates like Table 2 (02), and `helpers.detection_totals()` sums `N_DET`
+(05). Use the full merged table: a single tile or a cutout covers less sky than the survey area of the exercises.
+Notebooks 03 and 04 always use the published statistics.
+
 **Caveats.**
 - Magnitudes are not corrected for Milky Way dust; subtract `A_KS` (tile means 0.002–0.004 mag).
 - `MAGERR_AUTO` and isophotal errors are not scaled for correlated noise; use the `_SC` aperture errors.
@@ -360,7 +366,7 @@ Columns of `kedfs_raw_frames.csv` (from `dbo.raw`; descriptions shortened from t
 | `access_estsize` | kbyte | estimated file size |
 | `release_date` | – | date the frame became public |
 
-**Open it** (files from `python download_data.py --only 00`):
+**Open it** (files from `python download_data.py --examples`; the default run fetches them too):
 
 ```python
 import helpers
@@ -376,7 +382,7 @@ were not combined into DR1. Astropy fixes one non-standard card (`ESO DET CHIP P
 
 ### Published tables
 
-The paper's HTML (`kedfs_2612.00329v1.html`) is the input of notebooks 01–05. `helpers.py` reads:
+The paper's HTML (`kedfs_2612.00329v1.html`) is the input of notebooks 00–05. `helpers.py` reads:
 
 | Function | Paper source | Content |
 |---|---|---|
@@ -390,8 +396,8 @@ The paper's HTML (`kedfs_2612.00329v1.html`) is the input of notebooks 01–05. 
 
 The VISTA Hemisphere Survey (VHS) observed the southern sky with the same camera and filter, to a median
 5σ depth of $K_s = 20.3$ AB in the EDFS region (about 3 mag shallower than KEDFS). KEDFS is calibrated on VHS DR5. Its products already use the routes
-KEDFS will use, so notebook 00 practises on them around the galaxy NGC 1494 (RA 59.4274°, Dec −48.9114°, from
-[CDS Sesame](https://cds.unistra.fr/cgi-bin/Sesame)).
+KEDFS will use, so `python download_data.py --examples` fetches a small piece of them for practice, around the galaxy
+NGC 1494 (RA 59.4274°, Dec −48.9114°, from [CDS Sesame](https://cds.unistra.fr/cgi-bin/Sesame)).
 
 | File | Source | Content |
 |---|---|---|

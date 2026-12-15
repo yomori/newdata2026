@@ -253,6 +253,53 @@ def published_groups():
     })
 
 
+def source_groups(path=CATALOG):
+    """Sources in each (clean, star) group, read from the local merged catalogue if it exists,
+    otherwise taken from the published totals. Used by notebook 01."""
+    path = Path(path)
+    if path.is_file():
+        cat = read_catalog("CLEAN", "STAR_FLAG", path=path)
+        flags = pd.DataFrame({"clean": cat.CLEAN == 1, "star": cat.STAR_FLAG > 0})
+        groups = flags.value_counts().rename("sources").reset_index()
+        groups = groups.sort_values(["clean", "star"], ascending=[False, True], ignore_index=True)
+        print(f"Input: local merged catalogue {path.name}")
+        return groups
+    print("Input: published totals (paper, Sect. 5.2.3)")
+    return published_groups()
+
+
+def galaxies_per_bin(path=CATALOG):
+    """Table 2: clean galaxy candidates in 0.5 mag bins of dust-corrected Ks (AB).
+
+    If the local merged catalogue exists, the galaxies column is recounted from it
+    (CLEAN = 1, STAR_FLAG = 0, MAG_AUTO - A_KS). Used by notebook 02.
+    """
+    path = Path(path)
+    counts = galaxy_counts()
+    if path.is_file():
+        cat = read_catalog("CLEAN", "STAR_FLAG", "MAG_AUTO", "A_KS", path=path)
+        keep = (cat.CLEAN == 1) & (cat.STAR_FLAG == 0)
+        edges = np.append(counts.ks_ab - 0.25, counts.ks_ab.iloc[-1] + 0.25)
+        counts["galaxies"], _ = np.histogram(cat.MAG_AUTO[keep] - cat.A_KS[keep], bins=edges)
+        print(f"Input: local merged catalogue {path.name}, binned like Table 2")
+    else:
+        print("Input: published counts (paper, Table 2)")
+    return counts
+
+
+def detection_totals(path=CATALOG):
+    """(unique sources, tile detections): from N_DET of the local merged catalogue if it
+    exists, otherwise from the published totals. Used by notebook 05."""
+    path = Path(path)
+    if path.is_file():
+        cat = read_catalog("N_DET", path=path)
+        print(f"Input: local merged catalogue {path.name}")
+        return len(cat), int(cat.N_DET.sum())
+    totals = published_totals()
+    print("Input: published totals (paper, Sect. 5.2.3)")
+    return totals["sources"], totals["detections"]
+
+
 def _paper_rows(path, table_id, count, sep=""):
     """Read one arXiv v1 table, avoiding duplicate MathML and TeX values."""
     html = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
@@ -369,6 +416,25 @@ def release_status():
             print(f"Could not check {name}: {err}")
             status[name] = None
     return status
+
+
+def check_release():
+    """Print in two lines whether KEDFS DR1 is in the ESO archive yet (used by notebook 00)."""
+    status = release_status()
+    doi = status["DOI landing page (HTTP status)"]
+    files = status["DR1 files in ivoa.ObsCore"]
+    tables = status["KEDFS tables in tap_cat"]
+    raw = status["public raw frames (dbo.raw)"]
+    found = f"DOI: HTTP {doi}, DR1 files: {files}, catalogue tables: {tables}"
+    if None in (doi, files, tables):
+        verdict = "could not be checked, try again later"
+    elif files or tables or doi == 200:
+        verdict = "yes, fetch it with: python download_data.py --dr1 full"
+    else:
+        verdict = "not yet"
+    print(f"Checked {status['checked']}. DR1 in the ESO archive: {verdict} ({found}).")
+    print(f"Public raw frames of the survey: {raw:,}" if raw is not None else
+          "Public raw frames of the survey: could not be checked")
 
 
 def fetch_dr1_catalog(outdir=DATA_DIR, force=False):
@@ -542,6 +608,23 @@ def approximate_coverage(frames, headers, bin_deg=0.05):
             corners = pointing.directional_offset_by(angle, separation)
             outlines.append((tile, corners.ra.deg, corners.dec.deg))
     return outlines
+
+
+def footprint_patches(outdir=DATA_DIR):
+    """Approximate sky outline of every detector at every telescope position, from the raw frames.
+
+    Downloads the raw-frame list and one raw frame once (about 10 MB). Used by notebook 00.
+    Returns a list of (tile, ra, dec) in degrees, as approximate_coverage does.
+    """
+    frames = raw_frames(fetch_raw_list(outdir))
+    _, header_path = fetch_raw_example(outdir)
+    return approximate_coverage(frames, raw_headers(header_path))
+
+
+def raw_pixels(outdir=DATA_DIR):
+    """Raw counts of detector RAW_DETECTOR of the example raw frame (downloads about 7 MB once)."""
+    fits_path, _ = fetch_raw_example(outdir)
+    return fits.getdata(fits_path, 1).astype(float)
 
 
 def raw_headers(path=None):

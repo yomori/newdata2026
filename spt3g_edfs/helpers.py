@@ -80,6 +80,18 @@ PRODUCTS = {
     "source_mask": ("pixel_mask_emissive_source_catalog_ZEA.fits.gz", 0.131),
     "cluster_mask": ("pixel_mask_cluster_catalog_SFL.fits.gz", 0.134),
     "apod150_SFL": ("apod_mask_SFL_150GHz.fits.gz", 7.65),
+    "apod95": ("apod_mask_ZEA_95GHz.fits.gz", 23.36),
+    "apod150": ("apod_mask_ZEA_150GHz.fits.gz", 23.97),
+    "apod220": ("apod_mask_ZEA_220GHz.fits.gz", 24.10),
+    "T150_SFL": ("coadd_map_SFL_150GHz.fits.gz", 35.62),
+    "tf": ("transfer_function_SFL.fits.gz", 30.28),
+    # Not part of the SPT release: the Planck 2018 best-fit CMB spectra (D_ell in uK^2), public at IRSA.
+    "planck": ("COM_PowerSpect_CMB-base-plikHM-TTTEEE-lowl-lowE-lensing-minimum-theory_R3.01.txt", 0.206),
+}
+# Products that do not come from LAMBDA: full download address.
+URLS = {
+    "planck": "https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/cosmoparams/"
+              "COM_PowerSpect_CMB-base-plikHM-TTTEEE-lowl-lowE-lensing-minimum-theory_R3.01.txt",
 }
 
 # Row blocks of large maps: archive filename, rows (start, stop), columns (start, stop) or
@@ -94,10 +106,9 @@ STRIPS = {
 HEADERS = "headers"  # pseudo-product: the headers of every FITS file in RELEASE
 HEADER_BYTES = 65536  # first 64 kB of each file, enough for its primary header
 
+# Files each notebook reads (download_data.py --only NN).
 NOTEBOOKS = {
-    "00": ("sources", "clusters", "mask", "source_mask", "cluster_mask", "apod150_SFL", "beams",
-           "thumbs", "T150", "cleanbeam150_strip", "snmap025_strip", "asd150_strip", "tf_strip",
-           HEADERS),
+    "00": ("T150", "mask", "sources", "clusters"),
     "01": ("mask", "sources", "clusters"),
     "02": ("sources",),
     "03": ("sources",),
@@ -107,7 +118,15 @@ NOTEBOOKS = {
     "07": ("clusters", "sn05", "sn15"),
     "08": ("clusters", "T150"),
     "09": ("clusters", "T95", "T150", "T220"),
+    "10": ("T95", "T150", "T220", "apod95", "apod150", "apod220"),
+    "11": ("T150_SFL", "apod150_SFL", "tf", "beams", "planck"),
 }
+
+# One example of every product type described in DATA.md (download_data.py --examples): whole files,
+# row strips of four large maps and the headers of every released FITS file.
+EXAMPLES = ("sources", "clusters", "mask", "source_mask", "cluster_mask", "apod150_SFL", "beams",
+            "thumbs", "T150", "cleanbeam150_strip", "snmap025_strip", "asd150_strip", "tf_strip",
+            HEADERS)
 
 
 class _Retry(Exception):
@@ -155,7 +174,7 @@ def fetch(key, outdir=DATA_DIR, force=False):
         with NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as output:
             tmp = Path(output.name)
             try:
-                with _request(BASE + name) as response:
+                with _request(URLS.get(key, BASE + name)) as response:
                     for chunk in response.iter_content(1024 * 256):
                         output.write(chunk)
                 if not output.tell():
@@ -362,3 +381,37 @@ def fetch_any(key, outdir=DATA_DIR, force=False):
     else:
         fetch(key, outdir, force)
     return local_paths(key, outdir)
+
+
+def flat_power(image, pixel_arcmin=0.25):
+    """2-D power spectrum of a flat-sky image: the multipole of every Fourier mode and its power.
+
+    The image is Fourier transformed with NumPy; the power |FT|^2 / area has units of
+    (image unit)^2 x steradian, so that its average over a ring of multipoles is C_ell.
+    """
+    pixel = np.radians(pixel_arcmin / 60)                  # pixel size in radians
+    ny, nx = image.shape
+    ft = np.fft.fft2(image) * pixel**2
+    power = np.abs(ft) ** 2 / (nx * ny * pixel**2)
+    lx = 2 * np.pi * np.fft.fftfreq(nx, pixel)             # multipole along each axis
+    ly = 2 * np.pi * np.fft.fftfreq(ny, pixel)
+    ell = np.hypot(lx[np.newaxis, :], ly[:, np.newaxis])
+    return ell, power
+
+
+def ring_average(ell, power, edges, keep=None):
+    """Average the 2-D power in rings of multipole between consecutive edges.
+
+    keep (optional) is a boolean array of the modes to use. Returns the mean multipole and the
+    mean power in each ring; rings without modes give NaN.
+    """
+    if keep is None:
+        keep = np.ones(ell.shape, bool)
+    ring = np.digitize(ell[keep], edges) - 1
+    inside = (ring >= 0) & (ring < len(edges) - 1)
+    ring = ring[inside]
+    count = np.bincount(ring, minlength=len(edges) - 1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean_ell = np.bincount(ring, ell[keep][inside], len(edges) - 1) / count
+        mean_power = np.bincount(ring, power[keep][inside], len(edges) - 1) / count
+    return mean_ell, mean_power

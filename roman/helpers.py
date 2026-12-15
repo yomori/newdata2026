@@ -149,7 +149,7 @@ def s3_list(bucket, prefix, max_items=1000, start_after=None):
 
 
 # ---------------------------------------------------------------------------
-# Real Roman data (MAST), notebook 00
+# Real Roman data (MAST): the examples of download_data.py --examples
 # ---------------------------------------------------------------------------
 NGC1316 = (50.6738, -37.2082)  # RA, Dec (deg) of NGC 1316 = Fornax A, from NED
 
@@ -227,7 +227,7 @@ def get_roman_file(filename):
 
 
 # ---------------------------------------------------------------------------
-# OpenUniverse2024 (simulated Roman Wide Area Survey), notebooks 00 and 01
+# OpenUniverse2024 (simulated Roman Wide Area Survey), notebooks 11-13 and --examples
 # ---------------------------------------------------------------------------
 OU_WAS = "openuniverse2024/roman/preview/RomanWAS"   # preview = central 20'x20', uncompressed FITS
 OU_CATS = "openuniverse2024/roman/preview/roman_rubin_cats_v1.1.2_faint"
@@ -413,7 +413,7 @@ def get_ou_rubin_cutout(coadd_path, band="i"):
 
 
 # ---------------------------------------------------------------------------
-# Real Roman data in the COSMOS field (program 1049 = recommended dataset G), notebook 01
+# Real Roman data in the COSMOS field (program 1049 = recommended dataset G), notebooks 00-08
 # ---------------------------------------------------------------------------
 COSMOS_SKYCELL = "149p03x31y41"
 # L3 skycell mosaics of the second execution (2026-11-12, CAR-198.2), one visit per filter, 4 x 60 s each
@@ -566,15 +566,15 @@ def query_ps1_dr2(ra=COSMOS_CENTRE[0], dec=COSMOS_CENTRE[1], radius=COSMOS_RADIU
 
 
 # ---------------------------------------------------------------------------
-# Notebook 00: one small example of every product (added 2026-12-14)
+# download_data.py --examples: one small example of every product (added 2026-12-14)
 # ---------------------------------------------------------------------------
 MAST_SEARCH = "https://mast.stsci.edu/search"
 NB00_EXPOSURE = "r0106001001001003001_0018"   # the NGC 1316 exposure (all 18 detectors share this prefix)
 # L1 guide-window and FACE files of that exposure (MAST lists them in the WFI02 detector dataset)
 NB00_GW = "r0106001001001003001_9_wfi02_f158_gw.asdf"
 NB00_FACE = "r0106001001001003001_9_f158_face.asdf"
-NB00_SKYCELL = COSMOS_DATASETS["F158"]        # L3/L4 skycell example (shared with notebooks 01 and 07)
-OU_TRUTH_EXPOSURE = ("H158", 13907, 2)        # simulated exposure whose truth list notebook 08 uses
+NB00_SKYCELL = COSMOS_DATASETS["F158"]        # L3/L4 skycell example (the mosaic of notebooks 00-08)
+OU_TRUTH_EXPOSURE = ("H158", 13907, 2)        # simulated exposure used as the single-exposure example
 OU_CATALOGS = ["galaxy", "galaxy_flux", "pointsource", "pointsource_flux", "snana"]
 
 
@@ -962,18 +962,122 @@ def catalog_columns(path, columns=None):
 
 
 # ---------------------------------------------------------------------------
-# What each notebook needs (used by download_data.py)
+# Short-cuts used by the notebooks (they hide file names and units plumbing)
 # ---------------------------------------------------------------------------
-NB00_COADD = ("H158", 17, 17)          # band, row, col of the simulated block shown in notebook 00
-NB02_BANDS = ["Y106", "J129", "H158"]  # notebook 02
-NB02_BLOCK = (17, 17)                  # row, col
+OU_BLOCK = ("H158", 17, 17)            # band, row, col of the simulated coadd block of notebooks 11-13
+NB00_COADD = OU_BLOCK                  # (old name, kept for DATA.md examples)
+OU_PIXEL_FACTOR = (OU_COADD_PIX / ROMAN_PIX) ** 2   # coadd pixel sum -> electrons per exposure
 
 
-def fetch_notebook00(full_l2_file=True):
-    """All files notebook 00 reads: one small example of every product (see DATA.md).
+def cosmos_catalog_path(band="F158"):
+    """Local path of the real L4 skycell catalogue of COSMOS in `band` (F062 or F158); downloaded once."""
+    return get_roman_file(f"{COSMOS_DATASETS[band]}_cat.parquet")
 
-    With full_l2_file=False the 215 MB L2 image is not downloaded (the notebook then
-    streams the two arrays it needs, about 70 MB, from the cloud).
+
+def load_cosmos_catalog(band="F158"):
+    """Real Roman L4 source catalogue of the COSMOS skycell, as a pandas table (one row per source)."""
+    import pandas as pd
+
+    return pd.read_parquet(cosmos_catalog_path(band))
+
+
+def load_cosmos_image(band="F158"):
+    """Central 2.2' x 2.2' cutout of the real L3 mosaic of COSMOS in `band`.
+
+    Returns (image, header): the image in MJy/sr (surface brightness) and a FITS header with the
+    WCS, the cutout origin in the full mosaic (X0, Y0), the pixel solid angle (PIXAR_SR, steradian)
+    and the observing date (OBSDATE).
+    """
+    from astropy.io import fits
+
+    image, header = fits.getdata(get_roman_l3_cutout(COSMOS_DATASETS[band]), header=True)
+    return image.astype(np.float64), header
+
+
+def load_ou_block(band="H158", row=17, col=17):
+    """Simulated OpenUniverse2024 coadd block and the truth table of the objects inside it.
+
+    image: electrons per (0.11 arcsec)^2 per 139.8 s exposure, on 0.039 arcsec pixels
+    (float64, as sep needs). truth: one row per simulated object; x, y = pixel position
+    in the block, flux = expected electrons in one exposure, obj_type = galaxy/star/transient.
+    """
+    from astropy.io import fits
+
+    path = get_ou_coadd_block(band, row, col)
+    image = fits.getdata(path).astype(np.float64)
+    truth = ou_truth_for_block(path)
+    return image, truth
+
+
+def ou_abmag(electrons, band="H158"):
+    """AB magnitude of a simulated source that gives `electrons` in one 139.8 s exposure.
+
+    GalSim's zero point is the AB magnitude of 1 photon/s/cm^2; one exposure collects
+    exposure time x collecting area (cm^2) times that.
+    """
+    import galsim.roman
+
+    zp = galsim.roman.getBandpasses(AB_zeropoint=True)[band].zeropoint
+    zp_electrons = zp + 2.5 * np.log10(OU_EXPTIME * galsim.roman.collecting_area)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return zp_electrons - 2.5 * np.log10(np.asarray(electrons, dtype=float))
+
+
+def ou_coadd_abmag(pixel_sum, band="H158"):
+    """AB magnitude from a sum of coadd pixel values (their unit refers to 0.11 arcsec pixels)."""
+    return ou_abmag(np.asarray(pixel_sum, dtype=float) * OU_PIXEL_FACTOR, band)
+
+
+def smoothing_kernel(fwhm_arcsec=0.23, pixel=OU_COADD_PIX):
+    """15 x 15 pixel Gaussian, used by sep.extract to smooth the image before detection."""
+    sigma = fwhm_arcsec / 2.355 / pixel
+    y, x = np.mgrid[-7:8, -7:8]
+    return np.exp(-0.5 * (x**2 + y**2) / sigma**2)
+
+
+def ou_detect(image, thresh=2.0):
+    """The source detection of notebook 12 in one call: returns (sep objects, background-subtracted image)."""
+    import sep
+
+    background = sep.Background(image, bw=512, bh=512)
+    image_sub = image - background.back()
+    objects = sep.extract(image_sub, thresh=thresh, err=background.globalrms, minarea=25,
+                          filter_kernel=smoothing_kernel(), deblend_cont=0.002)
+    return objects, image_sub
+
+
+def nearest_truth(objects, truth):
+    """For each detection: index of the nearest true object and its distance in arcsec."""
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(np.column_stack([truth["x"], truth["y"]]))
+    distance, index = tree.query(np.column_stack([objects["x"], objects["y"]]))
+    return index, distance * OU_COADD_PIX
+
+
+# ---------------------------------------------------------------------------
+# What download_data.py fetches
+# ---------------------------------------------------------------------------
+def fetch_cosmos(bands=("F158", "F062")):
+    """Real COSMOS catalogues and mosaic cutouts (notebooks 00-08)."""
+    paths = []
+    for band in bands:
+        paths.append(cosmos_catalog_path(band))
+        paths.append(get_roman_l3_cutout(COSMOS_DATASETS[band]))
+    return paths
+
+
+def fetch_ou_block():
+    """Simulated coadd block and the truth lists that cover it (notebooks 11-13)."""
+    path = get_ou_coadd_block(*OU_BLOCK)
+    ou_truth_for_block(path)
+    return [path]
+
+
+def fetch_examples(full_l2_file=True):
+    """One small example of every product described in DATA.md (download_data.py --examples).
+
+    With full_l2_file=False the 215 MB L2 image is skipped.
     """
     paths = []
     # real Roman data: queries
@@ -996,7 +1100,7 @@ def fetch_notebook00(full_l2_file=True):
     # L4 detector products: catalogue and segmentation labels
     paths.append(get_roman_file(f"{dataset}_cat.parquet"))
     paths.append(get_asdf_array(f"{dataset}_segm.asdf", "data", f"{dataset}_segm_labels.asdf"))
-    # L3 skycell products and their L4 catalogue (shared with notebooks 01 and 07)
+    # L3 skycell products and their L4 catalogue (the COSMOS mosaic of notebooks 00-08)
     paths.append(get_roman_l3_cutout(NB00_SKYCELL))
     paths.append(get_asdf_header(f"{NB00_SKYCELL}_coadd.asdf"))
     paths.append(get_asdf_array(f"{NB00_SKYCELL}_coadd.asdf", "context", f"{NB00_SKYCELL}_coadd_context.asdf"))
@@ -1022,30 +1126,4 @@ def fetch_notebook00(full_l2_file=True):
     paths.append(get_ou_obseq())
     paths.append(get_ou_input_catalog("pointsource"))
     ou_catalog_schemas()
-    return paths
-
-
-def fetch_notebook02():
-    """All files notebook 02 (OpenUniverse2024 simulation vs truth) reads."""
-    paths = []
-    for band in NB02_BANDS:
-        coadd = get_ou_coadd_block(band, *NB02_BLOCK)
-        paths.append(coadd)
-        ou_truth_for_block(coadd)
-    h158 = data_path(f"ou2024_coadd_H158_row{NB02_BLOCK[0]}_col{NB02_BLOCK[1]}.fits")
-    ou_bright_galaxy_photon_fluxes(h158)
-    paths.append(get_ou_rubin_cutout(h158, band="i"))
-    return paths
-
-
-def fetch_notebook01():
-    """All files notebook 01 (real COSMOS commissioning data) reads."""
-    paths = []
-    mast_find_cosmos_skycell()
-    paths.append(data_path(f"mast_query_cosmos_1049_skycell_{COSMOS_SKYCELL}.ecsv"))
-    for band, dataset in COSMOS_DATASETS.items():
-        paths.append(get_roman_file(f"{dataset}_cat.parquet"))
-        paths.append(get_roman_l3_cutout(dataset))
-    query_gaia_dr3()
-    query_ps1_dr2()
     return paths

@@ -1,6 +1,6 @@
 # SPT-3G EDF-S: data products
 
-Reference page for the public SPT-3G observations of Euclid Deep Field South. Facts come from the release paper ([Archipley et al. 2026, arXiv v3](https://arxiv.org/abs/2506.00298), which includes the corrigendum), the [LAMBDA product notes](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html) and the files themselves (checked 2026-12-14). "Checked" marks a statement we verified in the files. The tutorial version is [notebook 00](00_download_and_data_products.ipynb).
+Reference page for the public SPT-3G observations of Euclid Deep Field South. Facts come from the release paper ([Archipley et al. 2026, arXiv v3](https://arxiv.org/abs/2506.00298), which includes the corrigendum), the [LAMBDA product notes](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html) and the files themselves (checked 2026-12-14). "Checked" marks a statement we verified in the files. For a short first look at the map and both catalogues, see [notebook 00](00_download_and_data_products.ipynb).
 
 ## Overview
 
@@ -27,7 +27,7 @@ The South Pole Telescope (SPT) is a 10 m telescope at the South Pole. Its SPT-3G
 
 ## Product inventory
 
-| Product | What it is | Format | Typical size | Where to get it | Example fetched by `python download_data.py --only 00` |
+| Product | What it is | Format | Typical size | Where to get it | Example fetched by `python download_data.py --examples` |
 |---|---|---|---|---|---|
 | [Temperature maps](#temperature-maps) | coadded maps, 3 bands × 2 projections | gzip FITS image, µK | 35–37 MB | LAMBDA | `coadd_map_ZEA_150GHz.fits.gz` (whole) |
 | [Bright-source thumbnails](#bright-source-thumbnails) | cut-outs of 20 interpolated sources | gzip FITS, 60 image HDUs | 6.7 MB | LAMBDA | whole file |
@@ -41,7 +41,7 @@ The South Pole Telescope (SPT) is a 10 m telescope at the South Pole. Its SPT-3G
 | [Emissive source catalogue](#emissive-source-catalogue) | 601 compact sources | FITS table | 115 kB | LAMBDA | whole file |
 | [Cluster catalogue](#cluster-catalogue) | 217 tSZ cluster candidates | FITS table | 60 kB | LAMBDA | whole file |
 
-`--only 00` also saves the headers of all 37 FITS files (first 64 kB of each) in `data/headers/`. Streamed strips are saved in `data/strips/` with a corrected WCS. Total: about 93 MB transferred, 68 MB kept.
+`--examples` also saves the headers of all 37 FITS files (first 64 kB of each) in `data/headers/`. Streamed strips are saved in `data/strips/` with a corrected WCS. Total: about 93 MB transferred, 68 MB kept.
 
 **All 38 files** (sizes in bytes from the LAMBDA server, 2026-12-14; the SPT mirror gave the same sizes):
 
@@ -151,7 +151,7 @@ m = fits.getdata(helpers.fetch("cluster_mask"))
 good = m > 0          # not m == 1
 ```
 
-Caveats: the cluster mask alternates between 1 and 0.996777 in horizontal bands of irregular height; this is not documented. The paper quotes a 4 arcmin masking radius for the cluster search, smaller than the holes in the file. The LAMBDA download page labels the source pixel mask "99.4 MB"; the file is 0.13 MB. The EDF-S mask covers 30 deg², while Euclid quotes 28.1 deg² for EDF-S in Q1 (paper footnote 3).
+Caveats: the cluster mask alternates between 1 and 0.996777 in horizontal bands of irregular height; this is not documented. The paper quotes a 4 arcmin masking radius for the cluster search, smaller than the holes in the file. The LAMBDA download page labels the source pixel mask "99.4 MB"; the file is 0.13 MB. The EDF-S mask covers 30 deg², while Euclid quotes 28.1 deg² for EDF-S in Q1 (paper footnote 3); it reproduces the SPT `edfs_flag` but is not the Euclid Q1 footprint, so check Q1 coverage separately for an optical study.
 
 ### Beams
 
@@ -318,7 +318,7 @@ ok = (cl["redshift"] > 0) & (cl["m500"] > 0)
 mass_msun = cl["m500"][ok] * 1e14 / (H0 / 70)
 ```
 
-Caveats: positions are tSZ positions, not galaxy positions. About 30 candidates are expected to be false (87 % purity). Masses depend on the assumed cosmology and scaling relation.
+Caveats: positions are tSZ positions, not galaxy positions. About 30 candidates are expected to be false (87 % purity). Masses depend on the assumed cosmology and scaling relation. The candidates were selected on these same SPT-3G maps, so a stack or average of the maps at their positions is biased by noise (selection favours negative noise fluctuations).
 
 ### Header keywords
 
@@ -348,7 +348,7 @@ Caveats: positions are tSZ positions, not galaxy positions. About 30 candidates 
 | CDS | catalogues, according to the paper's data-availability statement | none | not verified: the CDS site was unavailable on 2026-12-14 |
 | NERSC, TAP, S3, cutout services | none known for this release | | use `download_data.py` |
 
-`download_data.py` options: `--list` (sizes only), `--only NN ...`, `--outdir PATH`, `--force`. All notebooks together need about 218 MB.
+`download_data.py` options: `--list` (sizes only), `--only NN ...` (files of some notebooks), `--examples` (one example of every product above, about 93 MB), `--outdir PATH`, `--force`. All notebooks together need about 317 MB. Notebook 11 also downloads a file that is not part of this release: the Planck 2018 best-fit CMB spectra (`COM_PowerSpect_CMB-base-plikHM-TTTEEE-lowl-lowE-lensing-minimum-theory_R3.01.txt`, D_ℓ in µK², ℓ = 2–2508) from [IRSA](https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/cosmoparams/).
 
 ## Units and conventions
 

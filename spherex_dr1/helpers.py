@@ -1,9 +1,10 @@
-"""Small helpers shared by the SPHEREx DR1 notebooks and by download_data.py.
+"""Helpers shared by the SPHEREx DR1 notebooks and by download_data.py.
 
-Only "plumbing" lives here: retries, downloads, archive queries, byte-range reads of
-remote FITS files, and the list of files each notebook needs. All science steps
-(background subtraction, PSF fitting, aperture photometry, unit conversions,
-photometric redshifts) are written out in the notebooks themselves.
+They hide the "plumbing": retries, downloads, archive queries, byte-range reads of
+remote FITS files, the list of files each notebook needs, and the longer measurement
+recipes that later notebooks reuse (forced PSF photometry of every image of a source,
+aperture photometry on the all-sky cube, running CIGALE). The step that a notebook is
+about is always written out in that notebook.
 
 Every download function caches its result in a file and does nothing if that file
 already exists, so the notebooks and `python download_data.py` produce and reuse
@@ -21,9 +22,20 @@ from pathlib import Path
 import fsspec
 import numpy as np
 import requests
+from astropy import log as astropy_log
 from astropy.io import fits
+from astropy.io.fits.verify import VerifyWarning
 from astropy.table import Table
-from astropy.wcs import WCS
+from astropy.wcs import WCS, FITSFixedWarning
+
+# The DR1 headers make astropy print long INFO messages and warnings (extra WCSs, SIP keywords,
+# non-standard cards) that do not matter for these notebooks. Importing helpers silences them.
+astropy_log.setLevel("WARNING")
+warnings.filterwarnings("ignore", category=VerifyWarning)
+warnings.filterwarnings("ignore", category=FITSFixedWarning)
+# Medians of channels without any data (two cube planes are empty in DR1) are NaN, as intended.
+warnings.filterwarnings("ignore", message="All-NaN slice encountered")
+warnings.filterwarnings("ignore", message="Mean of empty slice")
 
 # ---------------------------------------------------------------------------
 # Locations and the fixed choices used by the notebooks
@@ -44,16 +56,17 @@ SPECTRAL_WCS_KEY = "dr1/spectral_wcs/cal-swcs-v5-2026-191/{d}/spectral_wcs_D{d}_
 SOLID_ANGLE_KEY = "dr1/solid_angle_pixel_map/cal-sapm-v3-2026-191/{d}/solid_angle_pixel_map_D{d}_spx_cal-sapm-v3-2026-191.fits"
 CUBE_KEY = "dr1/hips5_cube/hips_20261026/Norder5/Dir{dir}/Npix{tile}_cube.fits"
 
-# Targets of notebooks 00 and 01.
+# The example star (notebooks 00, 01, 03, 06-08) and galaxy (notebook 09).
 STAR = {"name": "2MASS J14362575+1818114", "ra": 219.107321, "dec": 18.303177}
 GALAXY = {"name": "SDSS J143700.50+175629.7", "ra": 219.25208, "dec": 17.941584,
           "specobjid": 3108777394383644672}
 # One detector-3 exposure in which the star falls near the middle of the detector.
 EXAMPLE_OBS_ID, EXAMPLE_DETECTOR = "2025W25_2A_0442_2", 3
 
-# All-sky cube tile (HEALPix order 5, NESTED) used in notebooks 00 and 02; it contains both targets.
+# All-sky cube tile (HEALPix order 5, NESTED) used by the cube notebooks; it contains both targets.
 CUBE_TILE = 2195
-# Rows of that tile read in notebook 02 (the 112-row window holding the most selected galaxies).
+# Rows of that tile in the cube strip of notebooks 05 and 10-12 (the 112-row window holding the most
+# photo-z galaxies of notebook 12).
 CUBE_SLAB_Y0, CUBE_SLAB_ROWS = 310, 112
 
 # The four image-like extensions of a Level-2 spectral image that we copy into stamps.
@@ -444,7 +457,7 @@ def query_sdss(sql, path):
 
 
 def galaxy_sdss_sql(specobjid):
-    """SDSS redshift and properties of one spectrum (notebook 01)."""
+    """SDSS redshift and properties of one spectrum (notebook 09)."""
     return f"""SELECT s.ra, s.dec, s.z, s.zerr, s.class, s.subclass, p.petroMag_r, p.petroR50_r, g.h_alpha_eqw
 FROM SpecObj AS s JOIN PhotoObj AS p ON s.bestObjID = p.objID
 JOIN galSpecLine AS g ON s.specobjid = g.specobjid
@@ -460,7 +473,7 @@ def tile_box(tile):
 
 
 def tile_galaxies_sql(tile):
-    """SDSS spectroscopic galaxies (with photometry) in the bounding box of a tile (notebook 02)."""
+    """SDSS spectroscopic galaxies (with photometry) in the bounding box of a tile (notebooks 10, 12)."""
     ra0, ra1, dec0, dec1 = tile_box(tile)
     return f"""SELECT s.specobjid, s.ra, s.dec, s.z, s.zerr, p.petroMag_r, p.petroR50_r,
  p.modelMag_u, p.modelMag_g, p.modelMag_r, p.modelMag_i, p.modelMag_z,
@@ -472,7 +485,7 @@ AND s.ra BETWEEN {ra0} AND {ra1} AND s.dec BETWEEN {dec0} AND {dec1}"""
 
 
 def tile_sources_sql(tile):
-    """All SDSS photometric objects brighter than r = 19.5 in the bounding box of a tile (notebook 02)."""
+    """All SDSS photometric objects brighter than r = 19.5 in the bounding box of a tile (notebook 12)."""
     ra0, ra1, dec0, dec1 = tile_box(tile)
     return f"""SELECT ra, dec, psfMag_r, petroMag_r, type FROM PhotoObj
 WHERE petroMag_r < 19.5 AND mode = 1
@@ -495,7 +508,7 @@ def svo_zero_points(facility, outdir):
 
 
 # ---------------------------------------------------------------------------
-# The other DR1 products and services (used by notebook 00, the tour of all products)
+# The other DR1 products and services (download_data.py --examples: one example of every product)
 # ---------------------------------------------------------------------------
 
 # IRSA Table Access Protocol (TAP) endpoint (synchronous queries) and DataLink service.
@@ -506,7 +519,7 @@ DATALINK_URL = "https://irsa.ipac.caltech.edu/datalink/links/spherex"
 # tile has its own folder ("sharded" layout, see LAYOUT.md in that folder).
 HIPS_PREFIX = "dr1/spherex_allsky_cube"
 
-# Centre of the northern deep field = north ecliptic pole (ICRS). Notebook 00 counts images there.
+# Centre of the northern deep field = north ecliptic pole (ICRS). --examples counts images there.
 NEP = {"name": "north ecliptic pole", "ra": 270.0, "dec": 66.5607}
 
 # Level-2 pixel flags: Table 16 of the Explanatory Supplement (v2.1). The FLAGS header of a file lists
@@ -570,7 +583,7 @@ CAL_KEYS = {
     "gain_factors": "dr1/gain_factors/base-2026-191/gain_factors_spx_base-2026-191.yaml",
 }
 
-# Calibration images sampled by notebook 00: (product, detector, extensions read).
+# Calibration images sampled by --examples: (product, detector, extensions read).
 CAL_SAMPLES = [
     ("abs_gain_matrix", 3, ["IMAGE"]),
     ("dark", 3, ["IMAGE"]),
@@ -583,7 +596,7 @@ CAL_SAMPLES = [
     ("l3_flux_corrections", 3, ["IMAGE"]),
     ("he_template", 1, ["IMAGE"]),
 ]
-# Small calibration files that notebook 00 downloads in full: (product, detectors).
+# Small calibration files that --examples downloads in full: (product, detectors).
 CAL_SMALL_FILES = [("sip", [3]), ("aurora_template", [1]), ("shuttle_glow_template", [5]),
                    ("xtalk_class1", [3]), ("xtalk_class2", [3]), ("zodi_scaling_v2", [1, 2, 3, 4, 5, 6]),
                    ("gain_factors", [None])]
@@ -619,7 +632,7 @@ def cal_url(product, detector):
 
 
 def calib_dir(outdir):
-    """Sub-folder of data/ for the calibration examples of notebook 00."""
+    """Sub-folder of data/ for the calibration examples (--examples)."""
     return Path(outdir) / "calib"
 
 
@@ -735,7 +748,7 @@ def calibration_sample(product, detector, extnames, outdir):
 
 
 def calibration_examples(outdir=DATA_DIR, workers=6):
-    """All calibration examples of notebook 00: row samples, small files and ePSF headers.
+    """All calibration examples (--examples): row samples, small files and ePSF headers.
 
     Returns a dict {product: path}. Row samples are read 6 files at a time.
     """
@@ -898,66 +911,18 @@ def s3_inventory(outdir=DATA_DIR):
     return out
 
 
-# ---------------------------------------------------------------------------
-# What each notebook downloads (used by download_data.py)
-# ---------------------------------------------------------------------------
 
-MANIFEST = {
-    "00": [
-        # Level-2 spectral images (wide survey) and the services around them
-        ("sia_star.ecsv", "list of DR1 images of the example star (IRSA SIA)", 0.3),
-        ("sia_star_qr3.ecsv", "list of QR3 (Surveys 3-4) images of the same star (IRSA SIA)", 0.2),
-        ("cutout_2025W25_2A_0442_2_D3.fits", "one IRSA cutout (0.1 deg) of a detector-3 image", 4.1),
-        ("stamps/star/2025W25_2A_0442_2_D3.fits", "11x11-pixel stamp of the full image on S3 (byte-range read)", 0.1),
-        ("l2_headers_2025W25_2A_0442_2_D3.json", "headers of all HDUs of the full image (no pixels)", 0.1),
-        ("datalink_2025W25_2A_0442_2_D3.ecsv", "DataLink answer: the image and its calibration files", 0.1),
-        # deep-field images
-        ("tap_nep_counts.ecsv, tap_nep_d2.ecsv", "wide and deep images at the north ecliptic pole (TAP)", 0.8),
-        ("datalink_<deep obs_id>_D2.ecsv, l2_headers_<deep obs_id>_D2.json", "one deep-field image: links and headers", 0.1),
-        # archive metadata
-        ("tap_coverage_dr1.ecsv", "number of DR1 images per 2x2 deg cell (TAP; footprint figure)", 0.4),
-        ("tap_schema_spherex.ecsv, tap_dr1_cal.ecsv", "columns of the SPHEREx TAP tables; DR1 calibration list", 0.1),
-        ("s3_list_*.json", "listings of the public S3 bucket (incl. all 12,288 cube tiles)", 1.5),
-        # all-sky cube and HiPS
-        ("sia_star_cube.ecsv", "SIA answer of the cube collection at the star (one tile)", 0.1),
-        ("cube_2195_header.fits", "headers and channel table of cube tile 2195", 0.1),
-        ("cube_2195_headers.json", "headers of all five HDUs of cube tile 2195", 0.1),
-        ("cube_2195_planes32_rows0-511.fits", "one plane (1.59 um) of cube tile 2195: IMAGE and NHITS", 2.1),
-        ("cube_2195_planes15-32-50_rows0-511.fits", "three planes of tile 2195: IMAGE, NHITS and FLAGS", 9.5),
-        ("cube_2195_planesall_rows282-288.fits", "all 102 planes of 7 rows through the star: IMAGE, NHITS, FLAGS", 4.4),
-        ("hips_properties.txt, hips_spectral_channels.ecsv, hips_Npix2195_32.png", "HiPS tree: description, frame table, one PNG tile", 0.1),
-        # calibration products
-        ("spectral_channels.fits", "spectral-channel calibration file", 4.2),
-        ("spectral_wcs_patch_D3_2025W25_2A_0442_2.fits", "11x11 pixels of the per-pixel wavelength calibration (byte-range read)", 0.1),
-        ("calib/sample_<product>_D3.fits", "every 34th row of 10 calibration images (gain, dark, dichroic, ...)", 6.0),
-        ("calib/headers_epsf*_D3.json", "headers of the two detector-3 ePSF files", 0.1),
-        ("calib/<official names>.ecsv/.yaml/.fits", "small calibration files in full (SIP, templates, crosstalk, zodi scaling, gain factors)", 0.2),
-    ],
-    "01": [
-        ("sia_star.ecsv, sia_galaxy.ecsv", "lists of DR1 images of the star and the galaxy", 0.6),
-        ("star_2mass.ecsv, *_allwise.ecsv, galaxy_sdss.ecsv", "catalogue values (2MASS, AllWISE, SDSS)", 0.1),
-        ("svo_*.ecsv", "2MASS and WISE filter curves and zero points (SVO)", 0.1),
-        ("stamps/star/*.fits, stamps/galaxy/*.fits", "~450 11x11-pixel stamps (~250 MB transferred)", 38),
-        ("epsf_D1..6.fits", "PSF tables of the six detectors (~25 MB transferred)", 22),
-        ("solid_angle_patch_*.fits", "11x11 pixels of the pixel solid-angle calibration", 0.1),
-        ("spectral_channels.fits", "spectral-channel calibration file", 4.2),
-    ],
-    "02": [
-        ("spectral_channels.fits", "spectral-channel calibration file", 4.2),
-        ("sdss_tile2195_galaxies.ecsv", "SDSS spectroscopic galaxies in cube tile 2195", 0.4),
-        ("sdss_tile2195_sources.ecsv", "SDSS objects (r < 19.5) for the isolation test", 2.5),
-        ("cube_2195_header.fits", "headers and channel table of cube tile 2195", 0.1),
-        ("cube_2195_planesall_rows310-421.fits", "112 rows x 512 columns x 102 planes of tile 2195: IMAGE and FLAGS (~60 MB transferred)", 45),
-    ],
-}
-
+# ---------------------------------------------------------------------------
+# Small data sets read by the notebooks
+# ---------------------------------------------------------------------------
 
 def star_images(outdir=DATA_DIR):
+    """SIA list of all DR1 wide-survey images that contain the example star."""
     return sia_query(STAR["ra"], STAR["dec"], cache_file=Path(outdir) / "sia_star.ecsv")
 
 
 def example_cutout(outdir=DATA_DIR):
-    """The small detector-3 image of notebook 00 and its archive metadata row."""
+    """A small IRSA cutout (0.1 deg) of one detector-3 image around the star, and its archive row."""
     images = star_images(outdir)
     row = images[(images["obs_id"] == EXAMPLE_OBS_ID)
                  & (images["energy_bandpassname"] == f"SPHEREx-D{EXAMPLE_DETECTOR}")][0]
@@ -967,24 +932,541 @@ def example_cutout(outdir=DATA_DIR):
 
 
 def coverage_plane(outdir=DATA_DIR):
-    """The single channel nearest 1.6 µm from notebook 00."""
+    """One plane (channel 32, 1.59 um) of cube tile 2195: IMAGE and NHITS."""
     return cube_cutout(CUBE_TILE, outdir, planes=[32], extensions=("IMAGE", "NHITS"))
 
 
 def cube_strip(outdir=DATA_DIR):
-    """The 112-row strip of tile 2195 from notebook 02."""
+    """All 102 planes of a 112-row strip of cube tile 2195 (IMAGE and FLAGS)."""
     return cube_cutout(CUBE_TILE, outdir, planes=range(102), y0=CUBE_SLAB_Y0, nrows=CUBE_SLAB_ROWS,
                        extensions=("IMAGE", "FLAGS"))
 
 
+def tile_galaxies(outdir=DATA_DIR):
+    """SDSS spectroscopic galaxies (redshift, size, ugriz photometry) in the box around cube tile 2195."""
+    return query_sdss(tile_galaxies_sql(CUBE_TILE), Path(outdir) / f"sdss_tile{CUBE_TILE}_galaxies.ecsv")
+
+
 def strip_galaxies(outdir=DATA_DIR):
-    """Return the cube strip and SDSS spectroscopic targets for the surrounding tile."""
-    galaxies = query_sdss(tile_galaxies_sql(CUBE_TILE), Path(outdir) / f"sdss_tile{CUBE_TILE}_galaxies.ecsv")
-    return cube_strip(outdir), galaxies
+    """The cube strip and the SDSS spectroscopic galaxies around its tile."""
+    return cube_strip(outdir), tile_galaxies(outdir)
 
 
-def fetch_notebook_00(outdir):
-    """Everything notebook 00 reads: one small example of every DR1 product (see DATA.md)."""
+def spectral_channels(outdir=DATA_DIR):
+    """Table of the 102 spectral channels (detector, central wavelength, R, bandwidth, ...)."""
+    return Table.read(spectral_channels_file(outdir), hdu="SPECTRAL_CHANNELS")
+
+
+def pixel_wavelengths(hdul):
+    """Central wavelength (micron) of every pixel of an open spectral image or cutout.
+
+    Uses the image's wavelength coordinates (WCS "W", a small lookup table in the WCS-WAVE
+    extension); the sky-distortion (SIP) terms of the header do not apply to wavelength.
+    """
+    header = hdul["IMAGE"].header
+    wave_wcs = WCS(header, fobj=hdul, key="W")
+    wave_wcs.sip = None
+    rows, cols = np.indices((header["NAXIS2"], header["NAXIS1"]))
+    wavelength, bandwidth = wave_wcs.pixel_to_world_values(cols, rows)
+    return wavelength
+
+
+def cube_pixel(hdul, ra, dec):
+    """Pixel position (x = column, y = row; 0-based) of (ra, dec) in an open cube file."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")    # the wavelength axis of the cube WCS is a lookup table
+        wcs = WCS(hdul["IMAGE"].header, fobj=hdul).celestial
+    x, y = wcs.world_to_pixel_values(ra, dec)
+    return float(x), float(y)
+
+
+# ---------------------------------------------------------------------------
+# Forced PSF photometry on the Level-2 images (notebooks 07-09)
+# ---------------------------------------------------------------------------
+
+TARGETS = {"star": STAR, "galaxy": GALAXY}
+
+# Flags that make a pixel unusable for photometry: the pipeline's list (Explanatory Supplement 3.3)
+# plus DICHROIC. SOURCE is not in the list: it marks the target itself.
+PHOT_MASK = PHOTOMETRY_MASK_FLAGS + ["DICHROIC"]
+FIT_RADIUS = 4.5          # only pixels closer than this to the source (in pixels) enter the PSF fit
+EPSF_OVERSAMPLING = 5     # the ePSF models are sampled 5 times finer than the detector pixels
+SYSTEMATIC_ERROR = 0.03   # like the pipeline, add 3 % of the flux to every flux error
+
+
+def target_images(target, outdir=DATA_DIR):
+    """SIA list of all DR1 images that contain the star ("star") or the galaxy ("galaxy")."""
+    t = TARGETS[target]
+    return sia_query(t["ra"], t["dec"], cache_file=Path(outdir) / f"sia_{target}.ecsv")
+
+
+def source_position(hdul, ra, dec):
+    """Where (ra, dec) falls in an open image file (stamp or cutout).
+
+    Returns x, y (0-based pixels of this file), x_det, y_det (pixels on the full 2040 x 2040
+    detector, from WCS "A"), and the wavelength and bandwidth there in micron (from WCS "W").
+    """
+    header = hdul["IMAGE"].header
+    x, y = WCS(header).world_to_pixel_values(ra, dec)
+    x_det = x + 1 - header["CRPIX1A"]
+    y_det = y + 1 - header["CRPIX2A"]
+    wave_wcs = WCS(header, fobj=hdul, key="W")
+    wave_wcs.sip = None                    # the sky distortion terms do not apply to wavelength
+    wavelength, bandwidth = wave_wcs.pixel_to_world_values(x, y)
+    return float(x), float(y), float(x_det), float(y_det), float(wavelength), float(bandwidth)
+
+
+def psf_model(epsf, x, y, x_det, y_det, shape):
+    """Image of a point source at (x, y), normalised to a sum of 1.
+
+    Uses the ePSF model of the detector zone nearest to the full-detector position (x_det, y_det),
+    evaluated at the centres of the pixels of an image with this shape.
+    """
+    from photutils.psf import ImagePSF
+    zone = int(np.argmin(np.hypot(epsf["XCENTER"] - x_det, epsf["YCENTER"] - y_det)))
+    psf = ImagePSF(data=np.array(epsf["EPSF"][zone]), oversampling=EPSF_OVERSAMPLING)
+    yy, xx = np.indices(shape)
+    model = psf.evaluate(xx, yy, flux=1.0, x_0=x, y_0=y)
+    return model / model.sum()
+
+
+def fit_psf(data, variance, good, psf):
+    """Weighted least-squares fit of data = F * psf + B on the good pixels (weights 1/variance).
+
+    Returns F, B, the error of F and the reduced chi^2 (all NaN if fewer than 10 good pixels).
+    Notebook 07 writes out the same fit step by step.
+    """
+    if good.sum() < 10:
+        return np.nan, np.nan, np.nan, np.nan
+    w = np.where(good, 1.0 / np.where(variance > 0, variance, 1.0), 0.0)
+    d = np.where(good, data, 0.0)
+    A = np.array([[np.sum(w * psf * psf), np.sum(w * psf)],
+                  [np.sum(w * psf), np.sum(w)]])
+    b = np.array([np.sum(w * psf * d), np.sum(w * d)])
+    cov = np.linalg.inv(A)
+    F, B = cov @ b
+    chi2 = np.sum(w * (d - F * psf - B) ** 2) / (good.sum() - 2)
+    return F, B, np.sqrt(cov[0, 0]), chi2
+
+
+def pixel_solid_angle(wcs, x, y):
+    """Solid angle (sr) of the pixel at (x, y), from the sky positions of its neighbours."""
+    import astropy.units as u
+    centre, step_x, step_y = wcs.pixel_to_world([x, x + 1, x], [y, y, y + 1])
+    dlon1, dlat1 = centre.spherical_offsets_to(step_x)
+    dlon2, dlat2 = centre.spherical_offsets_to(step_y)
+    return abs((dlon1 * dlat2 - dlat1 * dlon2).to_value(u.sr))
+
+
+def measure_stamp(path, ra, dec, epsf_tables):
+    """Forced PSF photometry at (ra, dec) in one stamp file. Returns one row (dict) of the result."""
+    with fits.open(path) as hdul:
+        header = hdul["IMAGE"].header
+        data = hdul["IMAGE"].data - hdul["ZODI"].data
+        variance, flags = hdul["VARIANCE"].data, hdul["FLAGS"].data
+        x, y, x_det, y_det, wavelength, bandwidth = source_position(hdul, ra, dec)
+        bad_bits = bitmask(hdul["FLAGS"].header, PHOT_MASK)
+    yy, xx = np.indices(data.shape)
+    usable = ((flags & bad_bits) == 0) & np.isfinite(data) & (variance > 0)
+    good = usable & (np.hypot(xx - x, yy - y) <= FIT_RADIUS)
+    core = (np.abs(xx - np.round(x)) <= 1) & (np.abs(yy - np.round(y)) <= 1)   # 3 x 3 pixels at the source
+    psf = psf_model(epsf_tables[header["DETECTOR"]], x, y, x_det, y_det, data.shape)
+    F, B, F_err, chi2 = fit_psf(data, variance, good, psf)
+    to_mjy = 1e9 * pixel_solid_angle(WCS(header), x, y)        # (MJy/sr) x pixel -> mJy
+    return {"obs_id": header["OBSID"], "detector": header["DETECTOR"], "mjd": header["MJD-AVG"],
+            "wavelength": wavelength, "bandwidth": bandwidth,
+            "flux": F * to_mjy, "flux_err_stat": F_err * to_mjy, "background": B, "chi2": chi2,
+            "n_good": int(good.sum()), "n_bad_core": int((core & ~usable).sum())}
+
+
+def target_stamps(target, outdir=DATA_DIR):
+    """Download (once) an 11 x 11-pixel stamp of every DR1 image of the target and the six ePSF tables.
+
+    Returns (list of stamp files, {detector: ePSF table}). The first run transfers about 130 MB per
+    target and takes a few minutes; afterwards everything is read from data/.
+    """
+    t = TARGETS[target]
+    images = target_images(target, outdir)
+    paths = download_stamps(target, t["ra"], t["dec"], images, outdir)
+    epsf_tables = {d: Table.read(epsf_file(d, images, outdir), hdu="EPSF") for d in range(1, 7)}
+    return sorted(p for p in paths if p is not None), epsf_tables
+
+
+def forced_photometry(target, outdir=DATA_DIR):
+    """Forced PSF photometry of the star or the galaxy in all its DR1 images.
+
+    Fits flux x PSF + background in a stamp of every image (the recipe of notebook 07) and
+    applies two quality cuts. Returns a Table with one row per image: detector, wavelength
+    (micron), flux and flux_err (mJy; flux_err includes a 3 % systematic term), chi2, and keep
+    (False if fewer than 30 usable pixels, a bad pixel in the 3 x 3 core, or a chi^2 more than
+    5 times the median of this target).
+    """
+    t = TARGETS[target]
+    paths, epsf_tables = target_stamps(target, outdir)
+    phot = Table([measure_stamp(p, t["ra"], t["dec"], epsf_tables) for p in paths])
+    enough_pixels = (phot["n_good"] >= 30) & (phot["n_bad_core"] == 0)
+    phot["keep"] = enough_pixels & (phot["chi2"] / np.nanmedian(phot["chi2"]) < 5)
+    phot["flux_err"] = np.hypot(phot["flux_err_stat"], SYSTEMATIC_ERROR * phot["flux"])
+    phot["wavelength"].unit = phot["bandwidth"].unit = "um"
+    for col in ["flux", "flux_err", "flux_err_stat"]:
+        phot[col].unit = "mJy"
+    for col, fmt in [("wavelength", ".3f"), ("bandwidth", ".3f"), ("flux", ".3f"), ("flux_err", ".3f"),
+                     ("flux_err_stat", ".3f"), ("background", ".4f"), ("chi2", ".2f"), ("mjd", ".4f")]:
+        phot[col].info.format = fmt
+    return phot
+
+
+def nearest_channel(detectors, wavelengths, outdir=DATA_DIR):
+    """Index (0-101) of the spectral channel of each measurement: the channel of the same detector
+    whose central wavelength is nearest."""
+    channels = spectral_channels(outdir)
+    centre, chan_det = np.array(channels["WAVELENGTH"]), np.array(channels["DETECTOR"])
+    index = []
+    for d, w in zip(detectors, wavelengths):
+        mine = np.flatnonzero(chan_det == d)
+        index.append(mine[np.argmin(np.abs(centre[mine] - w))])
+    return np.array(index)
+
+
+def bin_to_channels(phot, outdir=DATA_DIR):
+    """Inverse-variance weighted mean of the kept measurements in each spectral channel.
+
+    Returns a Table with one row per channel that has data: wavelength (channel centre, micron),
+    detector, flux, flux_err (mJy) and n (number of measurements). Notebook 08 writes this out.
+    """
+    channels = spectral_channels(outdir)
+    good = phot[phot["keep"]]
+    index = nearest_channel(good["detector"], good["wavelength"], outdir)
+    rows = []
+    for k in np.unique(index):
+        sel = good[index == k]
+        weight = 1 / np.asarray(sel["flux_err"]) ** 2
+        rows.append((channels["WAVELENGTH"][k], channels["DETECTOR"][k],
+                     np.sum(weight * sel["flux"]) / np.sum(weight), 1 / np.sqrt(np.sum(weight)), len(sel)))
+    return Table(rows=rows, names=["wavelength", "detector", "flux", "flux_err", "n"])
+
+
+def star_catalogue_fluxes(outdir=DATA_DIR):
+    """2MASS J, H, Ks and AllWISE W1, W2 flux densities of the star in mJy.
+
+    Catalogue (Vega) magnitudes are converted with each filter's zero point F0 (from the SVO
+    Filter Profile Service): F = F0 x 10**(-0.4 m). Returns a Table: band, wavelength (effective,
+    micron), flux, flux_err (mJy).
+    """
+    outdir = Path(outdir)
+    tmass = query_2mass(STAR["ra"], STAR["dec"], outdir / "star_2mass.ecsv")
+    wise = query_allwise(STAR["ra"], STAR["dec"], outdir / "star_allwise.ecsv")
+    zero_points = {}
+    for facility in ["2MASS", "WISE"]:
+        for filter_id, zp, weff in svo_zero_points(facility, outdir):
+            zero_points[filter_id] = (zp, weff)
+    bands = [("J", "2MASS/2MASS.J", tmass, "j_m", "j_msigcom"), ("H", "2MASS/2MASS.H", tmass, "h_m", "h_msigcom"),
+             ("Ks", "2MASS/2MASS.Ks", tmass, "k_m", "k_msigcom"),
+             ("W1", "WISE/WISE.W1", wise, "w1mpro", "w1sigmpro"), ("W2", "WISE/WISE.W2", wise, "w2mpro", "w2sigmpro")]
+    rows = []
+    for band, filter_id, cat, mag, err in bands:
+        zp, weff = zero_points[filter_id]
+        flux = zp * 10 ** (-0.4 * cat[mag][0]) * 1e3              # Jy -> mJy
+        rows.append((band, weff / 1e4, flux, flux * 0.4 * np.log(10) * cat[err][0]))
+    return Table(rows=rows, names=["band", "wavelength", "flux", "flux_err"])
+
+
+def galaxy_redshift(outdir=DATA_DIR):
+    """SDSS spectroscopic redshift and a few properties of the example galaxy (a one-row Table)."""
+    return query_sdss(galaxy_sdss_sql(GALAXY["specobjid"]), Path(outdir) / "galaxy_sdss.ecsv")
+
+
+# ---------------------------------------------------------------------------
+# Aperture photometry on the all-sky cube and CIGALE (notebooks 11-12)
+# ---------------------------------------------------------------------------
+
+# Every cube pixel is a HEALPix pixel of nside 32 x 512 = 16384, all with the same solid angle (sr).
+CUBE_PIXEL_SR = 4 * np.pi / (12 * (32 * 512) ** 2)
+UJY_PER_CUBE_PIXEL = 1e12 * CUBE_PIXEL_SR      # 1 MJy/sr in one cube pixel, in microJansky
+CUBE_SOURCE_BIT = 1 << 21                       # the SOURCE flag in the cube FLAGS planes
+R_AP, R_IN, R_OUT = 1.0, 3.0, 5.0               # aperture radius and background ring, in cube pixels
+
+
+def cube_aperture_flux(plane, plane_flags, x, y, r_ap=R_AP):
+    """Background-subtracted aperture flux (microJansky) at positions (x, y) in one cube channel.
+
+    Sums the pixels within r_ap pixels of each position and subtracts the sigma-clipped median of
+    a ring 3 to 5 pixels away (ignoring pixels flagged SOURCE). Missing pixels (NaN) are skipped
+    and the sum is scaled up by the missing area; apertures with more than 30 % missing are NaN.
+    """
+    from astropy.stats import SigmaClip
+    from photutils.aperture import ApertureStats, CircularAnnulus, CircularAperture, aperture_photometry
+    bad = ~np.isfinite(plane)
+    positions = np.column_stack([x, y])
+    aperture = CircularAperture(positions, r=r_ap)
+    annulus = CircularAnnulus(positions, r_in=R_IN, r_out=R_OUT)
+    background = ApertureStats(plane, annulus, mask=bad | ((plane_flags & CUBE_SOURCE_BIT) > 0),
+                               sigma_clip=SigmaClip(sigma=3.0)).median
+    total = np.array(aperture_photometry(np.where(bad, 0.0, plane), aperture)["aperture_sum"])
+    good_fraction = np.array(aperture_photometry((~bad).astype(float), aperture)["aperture_sum"]) / aperture.area
+    flux = (total / np.maximum(good_fraction, 1e-3) - np.array(background) * aperture.area) * UJY_PER_CUBE_PIXEL
+    flux[good_fraction < 0.7] = np.nan
+    return flux
+
+
+def blank_positions(shape, n=4000, seed=42, margin=8):
+    """n random (x, y) positions in an image of this shape, at least margin pixels from the edges."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(margin, shape[-1] - 1 - margin, n)
+    y = rng.uniform(margin, shape[-2] - margin, n)
+    return x, y
+
+
+def far_from_sources(plane_flags, x, y, half_size=2):
+    """True for positions with no SOURCE-flagged pixel in the 5 x 5 pixels around them."""
+    keep = []
+    for xi, yi in zip(x, y):
+        i, j = int(round(xi)), int(round(yi))
+        box = plane_flags[j - half_size:j + half_size + 1, i - half_size:i + half_size + 1]
+        keep.append(not np.any(box & CUBE_SOURCE_BIT))
+    return np.array(keep)
+
+
+def robust_std(values):
+    """Standard deviation estimated from the median absolute deviation (insensitive to outliers)."""
+    values = np.asarray(values)
+    return 1.4826 * np.median(np.abs(values - np.median(values)))
+
+
+def blank_aperture_noise(cube, flags, r_ap=R_AP):
+    """1-sigma noise (microJansky) of one aperture in every channel of a cube strip.
+
+    The robust spread of the fluxes in 4000 apertures at random positions without catalogued
+    sources (the recipe of notebook 11). Channels without data get NaN.
+    """
+    x, y = blank_positions(cube.shape)
+    noise = np.full(len(cube), np.nan)
+    for k in range(len(cube)):
+        if not np.isfinite(cube[k]).any():
+            continue
+        flux = cube_aperture_flux(cube[k], flags[k], x, y, r_ap)
+        blank = flux[far_from_sources(flags[k], x, y) & np.isfinite(flux)]
+        noise[k] = robust_std(blank)
+    return noise
+
+
+def photoz_sample(outdir=DATA_DIR):
+    """Bright, isolated SDSS galaxies inside the cube strip (the photo-z sample of notebook 12).
+
+    Keeps SDSS spectroscopic galaxies with r < 17.5 inside tile 2195 (at least 8 pixels from its
+    left and right edges and from the ends of the strip), with no other SDSS object within 25 arcsec
+    that is less than 2 mag fainter and no star brighter than r = 15 within 60 arcsec. Adds columns
+    x, y = position in strip pixels.
+    """
+    from astropy.coordinates import SkyCoord
+    import astropy.units as u
+    import healpy as hp
+    outdir = Path(outdir)
+    galaxies = tile_galaxies(outdir)
+    sources = query_sdss(tile_sources_sql(CUBE_TILE), outdir / f"sdss_tile{CUBE_TILE}_sources.ecsv")
+    with fits.open(cube_header(CUBE_TILE, outdir)) as head, warnings.catch_warnings():
+        warnings.simplefilter("ignore")    # the saved IMAGE header has no pixels: astropy warns about the axes
+        tile_wcs = WCS(head["IMAGE"].header, fobj=head).celestial
+    galaxies["x"], galaxies["y"] = tile_wcs.world_to_pixel_values(galaxies["ra"], galaxies["dec"])
+    in_tile = hp.ang2pix(32, np.array(galaxies["ra"]), np.array(galaxies["dec"]), lonlat=True, nest=True) == CUBE_TILE
+    in_tile &= (galaxies["x"] > 8) & (galaxies["x"] < 503)
+    gal_coords = SkyCoord(galaxies["ra"], galaxies["dec"], unit="deg")
+    src_coords = SkyCoord(sources["ra"], sources["dec"], unit="deg")
+    i_gal, i_src, sep, _ = src_coords.search_around_sky(gal_coords, 60 * u.arcsec)
+    isolated = np.ones(len(galaxies), dtype=bool)
+    for i, j, s in zip(i_gal, i_src, sep.arcsec):
+        if s < 1.0:
+            continue                                                   # the galaxy itself
+        if s < 25 and sources["petroMag_r"][j] < galaxies["petroMag_r"][i] + 2.0:
+            isolated[i] = False                                        # a neighbour bright enough to matter
+        if sources["type"][j] == 6 and sources["psfMag_r"][j] < 15:   # type 6 = star in SDSS
+            isolated[i] = False
+    y0, nrows = CUBE_SLAB_Y0, CUBE_SLAB_ROWS
+    in_strip = (galaxies["y"] > y0 + 8) & (galaxies["y"] < y0 + nrows - 8)
+    sample = galaxies[in_tile & isolated & (galaxies["petroMag_r"] < 17.5) & in_strip]
+    sample["y"] -= y0                                                  # row inside the strip
+    return sample
+
+
+def clean_single_channels(flux, noise, wavelengths, n_sigma=5.0, model_error=0.1):
+    """Set to NaN single channel values that differ from the median of their 6 neighbours (3 on each
+    side in wavelength) by more than n_sigma x (noise and 10 % of the flux added in quadrature)."""
+    flux = flux.copy()
+    order = np.argsort(wavelengths)
+    for i in range(len(flux)):
+        f = flux[i, order]
+        for j in range(len(f)):
+            if not np.isfinite(f[j]):
+                continue
+            reference = np.nanmedian(np.r_[f[max(0, j - 3):j], f[j + 1:j + 4]])
+            sigma = np.hypot(noise[order][j], model_error * abs(reference))
+            if abs(f[j] - reference) > n_sigma * sigma:
+                flux[i, order[j]] = np.nan
+    return flux
+
+
+def cube_galaxy_photometry(outdir=DATA_DIR):
+    """Aperture photometry of the photo-z sample in every channel of the cube strip.
+
+    Returns (sample, flux, noise): the galaxy table, flux in microJansky (galaxies x 102 channels;
+    NaN where there are no data or a single channel was an outlier) and the blank-aperture noise
+    of each channel in microJansky.
+    """
+    sample = photoz_sample(outdir)
+    with fits.open(cube_strip(outdir)) as strip:
+        cube = strip["IMAGE"].data.astype(float)
+        flags = strip["FLAGS"].data
+        wavelengths = np.array(strip["SPECTRAL_CHANNELS"].data["WAVELENGTH"])
+    noise = blank_aperture_noise(cube, flags)
+    flux = np.full((len(sample), len(cube)), np.nan)
+    for k in np.flatnonzero(np.isfinite(noise)):
+        flux[:, k] = cube_aperture_flux(cube[k], flags[k], sample["x"], sample["y"])
+    return sample, clean_single_channels(flux, noise, wavelengths), noise
+
+
+def channel_response(row, n=200):
+    """Approximate transmission of one cube channel (a row of the channel table).
+
+    The pixels that went into a channel have central wavelengths spread between WL_MIN and WL_MAX,
+    each with a Gaussian response of full width BANDWIDTH: so the channel is a top hat convolved
+    with a Gaussian. Returns (wavelength in micron, relative transmission).
+    """
+    from scipy.special import erf
+    sigma = row["BANDWIDTH"] / 2.3548
+    lam = np.linspace(row["WL_MIN"] - 4 * sigma, row["WL_MAX"] + 4 * sigma, n)
+    trans = 0.5 * (erf((lam - row["WL_MIN"]) / (np.sqrt(2) * sigma))
+                   - erf((lam - row["WL_MAX"]) / (np.sqrt(2) * sigma)))
+    return lam, trans
+
+
+def _pcigale_tool(name):
+    """Path of a CIGALE command-line tool (installed next to the running python)."""
+    import shutil
+    import sys
+    local = Path(sys.executable).parent / name
+    return str(local) if local.exists() else shutil.which(name)
+
+
+def add_spherex_filters(outdir=DATA_DIR, run_root="cigale_run"):
+    """Make the 102 SPHEREx cube channels known to CIGALE as filters (only those still missing).
+
+    Returns the list of the 102 filter names, in channel order ("spherex.dr1.D<detector>C<channel>").
+    """
+    import subprocess
+    try:
+        from pcigale.data import SimpleDatabase
+    except ImportError as err:
+        raise RuntimeError("CIGALE is not installed: use the newdata2026 kernel or run ../install_cigale.sh") from err
+    channels = spectral_channels(outdir)
+    names = [f"spherex.dr1.D{d}C{c:02d}" for d, c in zip(channels["DETECTOR"], channels["SUBCHAN"])]
+    with SimpleDatabase("filters") as db:
+        known = set(db.parameters["name"])
+    files = []
+    for row, name in zip(channels, names):
+        if name in known:
+            continue
+        lam, trans = channel_response(row)
+        path = Path(run_root) / "filters" / f"{name}.dat"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = [f"# {name}", "# energy", "# SPHEREx DR1 cube channel (approximate response)"]
+        lines += [f"{l:.3f} {t:.6e}" for l, t in zip(lam * 1e4, trans)]     # micron -> Angstrom
+        path.write_text("\n".join(lines) + "\n")
+        files.append(str(path))
+    if files:
+        result = subprocess.run([_pcigale_tool("pcigale-filters"), "add"] + files, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr[-2000:])
+    return names
+
+
+def write_cigale_input(path, flux_mjy, err_mjy, filter_names):
+    """CIGALE input table: id, redshift = -1 (photo-z mode), then flux and flux_err (mJy) per filter."""
+    table = Table()
+    table["id"] = [f"gal{i:02d}" for i in range(len(flux_mjy))]
+    table["redshift"] = -1.0
+    for j, name in enumerate(filter_names):
+        table[name] = flux_mjy[:, j]
+        table[name + "_err"] = err_mjy[:, j]
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    table.write(path, format="ascii.commented_header", overwrite=True)
+    return table
+
+
+def run_cigale(run_dir, z_step=0.005, z_max=0.5, additional_error=0.1, cores=4):
+    """Configure and run CIGALE in photo-z mode on run_dir/input.txt; return the results Table.
+
+    The model grid is deliberately small: delayed star-formation history (tau = 0.5, 2, 8 Gyr;
+    age = 1, 3, 7 Gyr), Bruzual & Charlot (2003) stars (Chabrier IMF, solar metallicity), nebular
+    emission, Calzetti-like dust attenuation (E(B-V) of the gas = 0, 0.3, 0.6), Dale et al. (2014)
+    dust emission (alpha = 2) and redshifts from z_step to z_max. additional_error (10 %) is added
+    to every flux error because no model matches a galaxy perfectly. Takes about 15 s on 4 cores.
+    """
+    import re
+    import shutil
+    import subprocess
+    from configobj import ConfigObj
+    pcigale = _pcigale_tool("pcigale")
+    run_dir = Path(run_dir)
+    for old in ["pcigale.ini", "pcigale.ini.spec"]:
+        (run_dir / old).unlink(missing_ok=True)
+    shutil.rmtree(run_dir / "out", ignore_errors=True)
+    subprocess.run([pcigale, "init"], cwd=run_dir, capture_output=True, check=True)
+    config = ConfigObj(str(run_dir / "pcigale.ini"), encoding="utf8")
+    config["data_file"] = "input.txt"
+    config["sed_modules"] = ["sfhdelayed", "bc03", "nebular", "dustatt_modified_starburst", "dale2014", "redshifting"]
+    config["analysis_method"] = "pdf_analysis"
+    config["cores"] = cores
+    config.write()
+    subprocess.run([pcigale, "genconf"], cwd=run_dir, capture_output=True, check=True)
+    config = ConfigObj(str(run_dir / "pcigale.ini"), encoding="utf8")
+    modules = config["sed_modules_params"]
+    modules["sfhdelayed"]["tau_main"] = [500, 2000, 8000]          # Myr
+    modules["sfhdelayed"]["age_main"] = [1000, 3000, 7000]         # Myr
+    modules["bc03"]["imf"] = 1                                     # 1 = Chabrier
+    modules["bc03"]["metallicity"] = 0.02
+    modules["dustatt_modified_starburst"]["E_BV_lines"] = [0.0, 0.3, 0.6]
+    modules["dale2014"]["alpha"] = 2.0
+    modules["redshifting"]["redshift"] = [round(z, 4) for z in np.arange(z_step, z_max + z_step / 2, z_step)]
+    config["analysis_params"]["variables"] = ["universe.redshift", "stellar.m_star"]
+    config["analysis_params"]["save_best_sed"] = True
+    config["additionalerror"] = additional_error
+    config.write()
+    result = subprocess.run([pcigale, "run"], cwd=run_dir, capture_output=True, text=True)
+    if result.returncode != 0 or not (run_dir / "out" / "results.fits").exists():
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout + result.stderr)   # remove terminal colours
+        raise RuntimeError("CIGALE failed:\n" + plain[-3000:])
+    return Table.read(run_dir / "out" / "results.fits")
+
+
+def cigale_best_model(run_dir, galaxy_id):
+    """Best-fit model spectrum of one galaxy from a CIGALE run: (wavelength in micron, flux density in mJy)."""
+    model = Table.read(Path(run_dir) / "out" / f"{galaxy_id}_best_model.fits")
+    return np.array(model["wavelength"]) / 1e3, np.array(model["Fnu"])
+
+
+def sdss_ugriz(sample):
+    """SDSS ugriz fluxes of the sample for CIGALE: (filter names, flux, error), both in mJy.
+
+    Uses the model magnitudes corrected for Galactic extinction, the small offsets of SDSS
+    magnitudes from AB (-0.04 in u, +0.02 in z) and a 0.05 mag error floor.
+    """
+    ab_offset = {"u": -0.04, "g": 0.0, "r": 0.0, "i": 0.0, "z": 0.02}
+    names, flux, err = [], [], []
+    for band in "ugriz":
+        mag = np.array(sample[f"modelMag_{band}"]) - np.array(sample[f"extinction_{band}"]) + ab_offset[band]
+        f_mjy = 3631e3 * 10 ** (-0.4 * mag)                        # AB: 0 mag = 3631 Jy
+        names.append(f"sloan.sdss.{band}")
+        flux.append(f_mjy)
+        err.append(f_mjy * 0.4 * np.log(10) * np.hypot(np.array(sample[f"modelMagErr_{band}"]), 0.05))
+    return names, np.array(flux).T, np.array(err).T
+
+
+# ---------------------------------------------------------------------------
+# What each notebook downloads (used by download_data.py)
+# ---------------------------------------------------------------------------
+
+def fetch_examples(outdir):
+    """One small example of every DR1 product described in DATA.md (download_data.py --examples)."""
     outdir = Path(outdir)
 
     def step(text):
@@ -1016,9 +1498,8 @@ def fetch_notebook_00(outdir):
     step("all-sky cube and HiPS tree")
     spectral_channels_file(outdir)
     cube_star_images(outdir)
-    channels = Table.read(cube_header(CUBE_TILE, outdir), hdu="SPECTRAL_CHANNELS")
-    k = int(np.argmin(np.abs(channels["WAVELENGTH"] - 1.6)))
-    cube_cutout(CUBE_TILE, outdir, planes=[k], extensions=("IMAGE", "NHITS"))
+    cube_header(CUBE_TILE, outdir)
+    coverage_plane(outdir)
     cube_tile_headers(CUBE_TILE, outdir)
     cube_three_planes(outdir)
     star_cube_strip(outdir)
@@ -1027,57 +1508,110 @@ def fetch_notebook_00(outdir):
     calibration_examples(outdir)
 
 
-def fetch_notebook_01(outdir):
-    """Everything notebook 01 reads."""
-    outdir = Path(outdir)
-    lists = {}
-    for name, target in [("star", STAR), ("galaxy", GALAXY)]:
-        lists[name] = sia_query(target["ra"], target["dec"], cache_file=outdir / f"sia_{name}.ecsv")
-        query_allwise(target["ra"], target["dec"], outdir / f"{name}_allwise.ecsv")
-    query_2mass(STAR["ra"], STAR["dec"], outdir / "star_2mass.ecsv")
-    query_sdss(galaxy_sdss_sql(GALAXY["specobjid"]), outdir / "galaxy_sdss.ecsv")
-    for facility in ["2MASS", "WISE"]:
-        svo_zero_points(facility, outdir)
-    for filter_id in ["2MASS/2MASS.J", "2MASS/2MASS.H", "2MASS/2MASS.Ks", "WISE/WISE.W1", "WISE/WISE.W2"]:
-        svo_filter_curve(filter_id, outdir)
-    for name, target in [("star", STAR), ("galaxy", GALAXY)]:
-        print(f"  stamps of the {name} ({len(lists[name])} images) ...", flush=True)
-        download_stamps(name, target["ra"], target["dec"], lists[name], outdir)
-    for detector in range(1, 7):
-        epsf_file(detector, lists["star"], outdir)
-    spectral_channels_file(outdir)
-    example = stamp_path(outdir, "star", EXAMPLE_OBS_ID, EXAMPLE_DETECTOR)
-    with fits.open(example) as hdul:
-        hdr = hdul["IMAGE"].header
-        x, y = WCS(hdr).world_to_pixel_values(STAR["ra"], STAR["dec"])
-        ix = int(np.round(x + 1 - hdr["CRPIX1A"]))
-        iy = int(np.round(y + 1 - hdr["CRPIX2A"]))
-    remote_section(f"{S3_HTTP}/" + SOLID_ANGLE_KEY.format(d=EXAMPLE_DETECTOR), [1],
-                   iy - 5, iy + 6, ix - 5, ix + 6,
-                   outdir / f"solid_angle_patch_D{EXAMPLE_DETECTOR}_{EXAMPLE_OBS_ID}.fits")
+def fetch_overview(outdir):
+    """Notebook 00: the image list, one cutout, one cube plane and the cube rows through the star."""
+    example_cutout(outdir)
+    coverage_plane(outdir)
+    star_cube_strip(outdir)
 
 
-def fetch_notebook_02(outdir):
-    """Everything notebook 02 reads (CIGALE's model database is not included: see ../install_cigale.sh)."""
-    outdir = Path(outdir)
+def fetch_star_spectrum(outdir):
+    """Notebook 08: stamps of all images of the star, ePSF tables, channel table, 2MASS/WISE fluxes."""
+    target_stamps("star", outdir)
     spectral_channels_file(outdir)
-    query_sdss(tile_galaxies_sql(CUBE_TILE), outdir / f"sdss_tile{CUBE_TILE}_galaxies.ecsv")
-    query_sdss(tile_sources_sql(CUBE_TILE), outdir / f"sdss_tile{CUBE_TILE}_sources.ecsv")
-    cube_header(CUBE_TILE, outdir)
+    star_catalogue_fluxes(outdir)
+
+
+def fetch_galaxy_lines(outdir):
+    """Notebook 09: stamps of all images of the galaxy, ePSF tables, channel table, SDSS redshift."""
+    target_stamps("galaxy", outdir)
+    spectral_channels_file(outdir)
+    galaxy_redshift(outdir)
+
+
+def fetch_photoz(outdir):
+    """Notebook 12: cube strip, tile header, channel table and the SDSS tables (CIGALE itself is not data)."""
+    spectral_channels_file(outdir)
     cube_strip(outdir)
+    photoz_sample(outdir)
 
 
-MANIFEST.update({
-    "03": [("sia_star.ecsv", "image list for the star", 0.3)],
-    "04": [("spectral_channels.fits", "DR1 channel calibration", 4.2)],
-    "05": [("sia_star.ecsv", "archive search", 0.3),
-           ("cutout_2025W25_2A_0442_2_D3.fits", "example detector-3 cutout", 4.1)],
-    "07": [("cube_2195_planes32_rows0-511.fits", "IMAGE and NHITS", 2.1)],
-    "08": [("cube_2195_planesall_rows310-421.fits", "IMAGE and FLAGS (~60 MB transferred)", 46.8)],
-})
-MANIFEST["06"] = MANIFEST["05"]
-MANIFEST["09"] = MANIFEST["08"] + [("sdss_tile2195_galaxies.ecsv", "SDSS galaxy sample", 0.2)]
+FETCHERS = {
+    "00": fetch_overview,
+    "01": star_images,
+    "02": spectral_channels_file,
+    "03": example_cutout,
+    "04": coverage_plane,
+    "05": cube_strip,
+    "06": example_cutout,
+    "07": example_cutout,
+    "08": fetch_star_spectrum,
+    "09": fetch_galaxy_lines,
+    "10": strip_galaxies,
+    "11": cube_strip,
+    "12": fetch_photoz,
+    "examples": fetch_examples,
+}
 
-FETCHERS = {"00": fetch_notebook_00, "01": fetch_notebook_01, "02": fetch_notebook_02,
-            "03": star_images, "04": spectral_channels_file, "05": example_cutout,
-            "06": example_cutout, "07": coverage_plane, "08": cube_strip, "09": strip_galaxies}
+_CUTOUT = [("sia_star.ecsv", "list of DR1 images of the example star (IRSA SIA)", 0.3),
+           ("cutout_2025W25_2A_0442_2_D3.fits", "IRSA cutout (0.1 deg) of one detector-3 image", 4.1)]
+_STRIP = [("cube_2195_planesall_rows310-421.fits", "all 102 planes of 112 rows of cube tile 2195: IMAGE and FLAGS (~60 MB transferred)", 47)]
+_CHANNELS = [("spectral_channels.fits", "spectral-channel calibration file (table of the 102 channels)", 4.2)]
+_EPSF = [("epsf_D1.fits ... epsf_D6.fits", "PSF tables of the six detectors (~30 MB transferred)", 23)]
+
+MANIFEST = {
+    "00": _CUTOUT + [
+        ("cube_2195_planes32_rows0-511.fits", "one plane (1.59 um) of cube tile 2195: IMAGE and NHITS", 2.1),
+        ("cube_2195_header.fits", "headers and channel table of cube tile 2195 (no pixels)", 0.1),
+        ("cube_2195_planesall_rows282-288.fits", "all 102 planes of 7 rows through the star: IMAGE, NHITS, FLAGS", 4.4)],
+    "01": _CUTOUT[:1],
+    "02": _CHANNELS,
+    "03": _CUTOUT,
+    "04": [("cube_2195_planes32_rows0-511.fits", "one plane (1.59 um) of cube tile 2195: IMAGE and NHITS", 2.1)],
+    "05": _STRIP,
+    "06": _CUTOUT,
+    "07": _CUTOUT,
+    "08": _CUTOUT[:1] + _EPSF + _CHANNELS + [
+        ("stamps/star/*.fits", "232 stamps of 11 x 11 pixels, one per image (~130 MB transferred)", 19),
+        ("star_2mass.ecsv, star_allwise.ecsv, svo_2MASS.ecsv, svo_WISE.ecsv", "2MASS and WISE magnitudes, filter zero points", 0.1)],
+    "09": _EPSF + _CHANNELS + [
+        ("sia_galaxy.ecsv", "list of DR1 images of the galaxy (IRSA SIA)", 0.3),
+        ("stamps/galaxy/*.fits", "221 stamps of 11 x 11 pixels, one per image (~125 MB transferred)", 18),
+        ("galaxy_sdss.ecsv", "SDSS redshift of the galaxy", 0.01)],
+    "10": _STRIP + [("sdss_tile2195_galaxies.ecsv", "SDSS spectroscopic galaxies around cube tile 2195", 0.2)],
+    "11": _STRIP,
+    "12": _STRIP + _CHANNELS + [
+        ("sdss_tile2195_galaxies.ecsv", "SDSS spectroscopic galaxies around cube tile 2195", 0.2),
+        ("sdss_tile2195_sources.ecsv", "SDSS objects (r < 19.5) for the isolation test", 0.9),
+        ("cube_2195_header.fits", "headers and channel table of cube tile 2195 (no pixels)", 0.1)],
+    "examples": [
+        # Level-2 spectral images (wide survey) and the services around them
+        ("sia_star.ecsv", "list of DR1 images of the example star (IRSA SIA)", 0.3),
+        ("sia_star_qr3.ecsv", "list of QR3 (Surveys 3-4) images of the same star (IRSA SIA)", 0.2),
+        ("cutout_2025W25_2A_0442_2_D3.fits", "one IRSA cutout (0.1 deg) of a detector-3 image", 4.1),
+        ("stamps/star/2025W25_2A_0442_2_D3.fits", "11x11-pixel stamp of the full image on S3 (byte-range read)", 0.1),
+        ("l2_headers_2025W25_2A_0442_2_D3.json", "headers of all HDUs of the full image (no pixels)", 0.1),
+        ("datalink_2025W25_2A_0442_2_D3.ecsv", "DataLink answer: the image and its calibration files", 0.1),
+        # deep-field images
+        ("tap_nep_counts.ecsv, tap_nep_d2.ecsv", "wide and deep images at the north ecliptic pole (TAP)", 0.8),
+        ("datalink_<deep obs_id>_D2.ecsv, l2_headers_<deep obs_id>_D2.json", "one deep-field image: links and headers", 0.1),
+        # archive metadata
+        ("tap_coverage_dr1.ecsv", "number of DR1 images per 2x2 deg cell (TAP; footprint)", 0.4),
+        ("tap_schema_spherex.ecsv, tap_dr1_cal.ecsv", "columns of the SPHEREx TAP tables; DR1 calibration list", 0.1),
+        ("s3_list_*.json", "listings of the public S3 bucket (incl. all 12,288 cube tiles)", 1.5),
+        # all-sky cube and HiPS
+        ("sia_star_cube.ecsv", "SIA answer of the cube collection at the star (one tile)", 0.1),
+        ("cube_2195_header.fits", "headers and channel table of cube tile 2195", 0.1),
+        ("cube_2195_headers.json", "headers of all five HDUs of cube tile 2195", 0.1),
+        ("cube_2195_planes32_rows0-511.fits", "one plane (1.59 um) of cube tile 2195: IMAGE and NHITS", 2.1),
+        ("cube_2195_planes15-32-50_rows0-511.fits", "three planes of tile 2195: IMAGE, NHITS and FLAGS", 9.5),
+        ("cube_2195_planesall_rows282-288.fits", "all 102 planes of 7 rows through the star: IMAGE, NHITS, FLAGS", 4.4),
+        ("hips_properties.txt, hips_spectral_channels.ecsv, hips_Npix2195_32.png", "HiPS tree: description, frame table, one PNG tile", 0.1),
+        # calibration products
+        ("spectral_channels.fits", "spectral-channel calibration file", 4.2),
+        ("spectral_wcs_patch_D3_2025W25_2A_0442_2.fits", "11x11 pixels of the per-pixel wavelength calibration (byte-range read)", 0.1),
+        ("calib/sample_<product>_D3.fits", "every 34th row of 10 calibration images (gain, dark, dichroic, ...)", 6.0),
+        ("calib/headers_epsf*_D3.json", "headers of the two detector-3 ePSF files", 0.1),
+        ("calib/<official names>.ecsv/.yaml/.fits", "small calibration files in full (SIP, templates, crosstalk, zodi scaling, gain factors)", 0.2),
+    ],
+}
