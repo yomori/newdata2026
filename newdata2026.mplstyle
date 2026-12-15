@@ -12,7 +12,8 @@ axes.labelsize: 12
 legend.fontsize: 10
 xtick.labelsize: 11
 ytick.labelsize: 11
-figure.dpi: 100
-savefig.dpi: 100
+# Figures are shown as SVG (vector); images and rasterised scatters inside them are stored at 200 dpi.
+figure.dpi: 200
+savefig.dpi: 200
 figure.figsize: 6.4, 4.0
 image.origin: lower

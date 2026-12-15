@@ -1,1 +1,57 @@
 /.quarto/
+# Ignore data at any depth, including symlinks to shared storage
+data
+data_products/
+*.part
+
+# Images, catalogues and arrays saved outside the default data/ directory
+*.fits
+*.fits.gz
+*.fit
+*.fit.gz
+*.fz
+*.asdf
+*.h5
+*.hdf5
+*.parquet
+*.csv
+*.csv.gz
+*.ecsv
+*.ecsv.gz
+*.npy
+*.npz
+*.vot
+*.votable
+*.tar
+*.tar.gz
+*.zip
+
+# Survey-specific downloads and cache files
+kedfs_*.html
+spectrum_*.xml
+*_partial_read_stats.json
+Roman_WAS_index_*.txt
+s3_list_*.json
+*.edge
+beams_B_ell_*GHz.txt
+
+# CIGALE / pipeline scratch output
+out/
+cigale_run*/
+cigale-v*/
+# ---- python / jupyter ----
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+# ---- Rubin DP2 is proprietary (data-rights holders only) and this repo is public:
+# commit rubin_dp2 notebooks WITHOUT outputs; executed copies live here, untracked.
+rubin_dp2/executed/
+
+# Quarto build products and the index generated from the survey guides
+/.quarto/
+/_site/
+/newdata2026-site.zip
+/web/_library.html
+
+**/*.quarto_ipynb
+>>>>>>> 388f8f7bcb993e80e247e2903341427ce366a712

@@ -415,3 +415,53 @@ def ring_average(ell, power, edges, keep=None):
         mean_ell = np.bincount(ring, ell[keep][inside], len(edges) - 1) / count
         mean_power = np.bincount(ring, power[keep][inside], len(edges) - 1) / count
     return mean_ell, mean_power
+
+
+# ---------------------------------------------------------------------------------------------
+# Interactive figures that work everywhere (Jupyter, JupyterLab, VS Code, GitHub, the website).
+# Copy this block verbatim into a folder's helpers.py; it needs only matplotlib and IPython.
+# ---------------------------------------------------------------------------------------------
+import base64 as _base64
+import io as _io
+import json as _json
+import uuid as _uuid
+
+
+def slider(draw, values, label="value", fmt="{:.3g}", start=0, image_format="svg"):
+    """Show a figure with a slider under it.
+
+    draw(fig, value) draws one version of the figure on an empty matplotlib figure. Every value in
+    `values` is drawn once, in advance; dragging the slider switches between the pictures, so no
+    running Python is needed. start = index of the value shown first. image_format="svg" (default)
+    keeps lines and text sharp at any zoom; use "jpeg" for pictures of the sky (much smaller files).
+    Viewers that cannot run the slider (e.g. GitHub) show the starting picture.
+    """
+    import matplotlib.pyplot as plt
+    from IPython.display import display
+
+    mime = {"svg": "image/svg+xml", "jpeg": "image/jpeg", "png": "image/png"}[image_format]
+    frames, texts = [], []
+    for value in values:
+        fig = plt.figure()
+        draw(fig, value)
+        width, height = fig.get_size_inches() * 100          # shown at 100 pixels per inch
+        buffer = _io.BytesIO()
+        options = {"pil_kwargs": {"quality": 85}} if image_format == "jpeg" else {}
+        fig.savefig(buffer, format=image_format, dpi=200, **options)   # pictures at 200 dpi = sharp on any screen
+        plt.close(fig)
+        frames.append(_base64.b64encode(buffer.getvalue()).decode())
+        texts.append(f"{label} = {fmt.format(value)}")
+    uid = _uuid.uuid4().hex[:8]
+    html = f"""<div style="max-width:{width:.0f}px">
+<img id="img{uid}" src="data:{mime};base64,{frames[start]}" style="width:100%;height:auto" alt="{texts[start]}">
+<div style="display:flex;gap:12px;align-items:center;font-family:serif">
+<input id="rng{uid}" type="range" min="0" max="{len(frames) - 1}" value="{start}" style="flex:1">
+<span id="lab{uid}">{texts[start]}</span></div></div>
+<script>(function() {{
+  var frames = {_json.dumps(frames)}, texts = {_json.dumps(texts)};
+  var r = document.getElementById("rng{uid}"), i = document.getElementById("img{uid}"), l = document.getElementById("lab{uid}");
+  r.addEventListener("input", function() {{ i.src = "data:{mime};base64," + frames[r.value]; l.textContent = texts[r.value]; }});
+}})();</script>"""
+    fallback = _base64.b64decode(frames[start]).decode() if image_format == "svg" else frames[start]
+    display({"text/html": html, mime: fallback},
+            metadata={} if image_format == "svg" else {mime: {"width": int(width), "height": int(height)}}, raw=True)

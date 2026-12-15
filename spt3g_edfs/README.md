@@ -20,7 +20,7 @@ Data description page: [DATA.md](DATA.md)
 | [07 · Which filter size finds a cluster best?](07_filter_scales.ipynb) | Compare the signal-to-noise of strong clusters in maps made with a small and a large filter. | ~5 s | 51 MB |
 | [08 · Can you see faint clusters by stacking?](08_cluster_stack.ipynb) | Average the 150 GHz map around 66 clusters and watch a cold spot appear, with a slider for the number averaged. | ~5 s | 37 MB |
 | [09 · Does a cluster look cold in every band?](09_cluster_frequency_maps.ipynb) | Measure the cold spot of the strongest cluster at 95, 150 and 220 GHz. | ~5 s | 111 MB |
-| [10 · What is the power spectrum of the 150 GHz map?](10_power_spectrum.ipynb) | Fourier-transform a masked map, average the power in rings of multipole and compare the three bands with a dropdown. | ~15 s | 183 MB |
+| [10 · What is the power spectrum of the 150 GHz map?](10_power_spectrum.ipynb) | Fourier-transform a masked map, average the power in rings of multipole and compare the three bands with a slider. | ~15 s | 183 MB |
 | [11 · Does the corrected power spectrum match the CMB?](11_power_spectrum_vs_cmb.ipynb) | Divide out the beam and the filtering and compare the spectrum with the Planck best-fit CMB model. | ~5 s | 76 MB |
 
 Runtimes are for running all cells with the data already downloaded (NERSC login node, measured); the first run adds the download.
