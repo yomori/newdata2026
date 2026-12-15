@@ -85,21 +85,22 @@ are listed in `.gitignore`.
 
 Open `_site/index.html` in a browser to search by topic, select a survey, or switch between
 short exercises and longer walkthroughs. The site includes saved public plots and tables.
-Rubin pages show the instructions and code only. Choose **View source** on a notebook page
-to find the Jupyter file on GitHub.
+Rubin pages show the instructions and code only. Choose **Download notebook** on a notebook page
+to save the Jupyter file, or **View source** to find it on GitHub.
 
 To build the site from a checkout, install [Quarto](https://quarto.org/docs/download/) and
 use Python 3. Run the following command from the repository root.
 
 ```bash
-quarto render
+./render.sh
 ```
 
-On NERSC, if Quarto cannot open its cache database on the shared filesystem, use
-`XDG_CACHE_HOME="$(mktemp -d)" quarto render` to put the cache on local storage.
-The build reads the survey guides and saved notebooks without executing any cells.
-To read offline, copy the whole `_site/` directory and open its `index.html`. Git ignores the
-generated pages and the temporary notebook list.
+The script runs `quarto render` with the cache on local storage, which avoids cache-database
+errors on NERSC's shared filesystem. The build reads the survey guides and saved notebooks
+without executing any cells, and copies every notebook, with its folder's `helpers.py` and
+`download_data.py`, into `_site/`. The script then zips the site as `newdata2026-site.zip`.
+To read offline, unzip it and open `newdata2026/index.html`. Git ignores the generated pages,
+the zip and the temporary notebook list.
 
 ## Notes
 
