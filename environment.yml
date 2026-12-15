@@ -33,7 +33,6 @@ dependencies:
   - beautifulsoup4          # read the KEDFS paper tables
   - tqdm
   - ipykernel
-  - ipywidgets             # sliders in the interactive figures
   - nbconvert
   - pip
   - pip:

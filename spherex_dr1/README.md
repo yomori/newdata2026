@@ -15,7 +15,7 @@ Every DR1 product, file, column and flag is described in [DATA.md](DATA.md).
 | [02 · Could two emission lines be separated?](02_line_resolution.ipynb) | Compares the separation of the redshifted [O III] doublet with the resolving power of the SPHEREx channels. | ~10 s | 4 MB |
 | [03 · Which pixels should define the sky?](03_sky_and_flags.ipynb) | Uses quality flags and the zodiacal-light model to measure the sky level in one image. | ~10 s | 4 MB |
 | [04 · Does more coverage reduce scatter?](04_hits_and_scatter.ipynb) | Tests whether cube pixels with more observations scatter less, as 1/√N predicts. | ~10 s | 2 MB |
-| [05 · Which channels have usable sky pixels?](05_cube_quality.ipynb) | Counts good pixels and measures the sky in all 102 cube channels, with a slider to step through them. | ~30 s first run, ~10 s after | 47 MB |
+| [05 · Which channels have usable sky pixels?](05_cube_quality.ipynb) | Counts good pixels and measures the sky in all 102 cube channels, with a slider that steps through a selection of them. | ~30 s first run, ~10 s after | 47 MB |
 | [06 · Does a point source look the same everywhere?](06_psf_across_detector.ipynb) | Maps how concentrated the PSF models are across one detector. | ~10 s | 4 MB |
 | [07 · How bright is a star in one image?](07_psf_fit_one_image.ipynb) | Fits a PSF plus background to one star in one image and converts the result to mJy. | ~10 s | 4 MB |
 | [08 · What does a star's spectrum look like?](08_star_spectrum.ipynb) | Forced photometry of one star in all ~230 of its images, averaged into a spectrum and checked against 2MASS and WISE. | ~2.5 min first run, ~30 s after | 45 MB |

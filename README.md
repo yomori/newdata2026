@@ -2,7 +2,7 @@
 
 **74 short Jupyter notebooks for six new astronomy datasets**, for people trying data analysis for the first time.
 Every folder starts with `00`, a plain overview of what data are there. Every other notebook asks one question and
-answers it in a few short steps, with one figure (some have a slider to play with). Start anywhere, run one cell at a
+answers it in a few short steps, with one figure (some have a slider to drag). Start anywhere, run one cell at a
 time, then try the changes suggested at the end.
 
 ## Pick an exercise
@@ -110,7 +110,8 @@ the zip and the temporary notebook list.
   Archive layouts and table names do change between releases, so if a query breaks, check the official
   documentation linked at the top of each notebook.
 * Please cite the data releases and tools you use (each notebook links the relevant papers and acknowledgement pages).
-* Figures use `newdata2026.mplstyle` (LaTeX-style Computer Modern fonts, no LaTeX installation needed). Sliders work
-  when you run a notebook in Jupyter; GitHub and the website show the figure above each slider instead.
-* To run notebooks in batch with `jupyter nbconvert --execute`, pass `--ExecutePreprocessor.timeout=120`: after a slider
-  cell nbconvert can sit idle until its timeout even though the notebook has finished.
+* Figures use `newdata2026.mplstyle` (LaTeX-style Computer Modern fonts, no LaTeX installation needed) and are saved
+  as SVG (vector graphics), so lines and text stay sharp at any zoom. Images and very dense scatter plots inside a
+  figure are stored as 200-dpi pictures to keep the files small.
+* Sliders are drawn in advance (`helpers.slider`), so they work in Jupyter, VS Code and on the website without a
+  running kernel or any extension; GitHub shows the starting picture.
