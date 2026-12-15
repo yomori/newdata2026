@@ -5,7 +5,9 @@ NASA's Roman Space Telescope has a 2.4 m mirror and a near-infrared survey camer
 It will map large parts of the sky with Hubble-like sharpness, for dark energy (weak lensing, galaxy clustering, supernovae),
 exoplanets (microlensing towards the Milky Way bulge) and galaxy and star formation.
 
-**Data used here (status as of 2026-12-10)**
+Data description page: [DATA.md](DATA.md) (every product, its files, columns, flags and access routes).
+
+**Data used here (status as of 2026-12-14)**
 
 * **Roman commissioning data, public in MAST since 2026-12-08.** Roman launched on 2026-08-30; NASA released the first press images on 2026-12-07.
   The public data are *prompt products* (processed visit by visit soon after observation): Level 1–4 imaging products (ramps, calibrated detector images,
@@ -14,6 +16,7 @@ exoplanets (microlensing towards the Milky Way bulge) and galaxy and star format
   **There is no numbered data release ("DR1") yet:** science operations (the surveys) start on 2027-01-01, and uniformly reprocessed survey data releases
   are expected no earlier than late 2027 ([Roman data access FAQ](https://roman-docs.stsci.edu/roman-news-hub/roman-data-access-faq);
   [commissioning datasets](https://roman-docs.stsci.edu/roman-news-hub/roman-commissioning-datasets)).
+  Nothing new since 2026-12-10: the commissioning-datasets page was updated on 2026-12-14 only to add links, and no data release date has been announced.
 * **OpenUniverse2024**: a public simulation of matching Roman and Rubin surveys of the same ~70 deg² of sky, with images, coadds and the true catalogues
   of all simulated stars, galaxies and transients ([IRSA](https://irsa.ipac.caltech.edu/data/theory/openuniverse2024/overview.html);
   [OpenUniverse et al. 2025](https://doi.org/10.1093/mnras/staf1833)). Useful because, unlike real data, it comes with the true answer.
@@ -23,7 +26,7 @@ exoplanets (microlensing towards the Milky Way bulge) and galaxy and star format
 
 | Notebook | What it does | Runtime* | Data |
 |---|---|---|---|
-| [00_download_and_data_products](00_download_and_data_products.ipynb) | What Roman is; dated status (incl. "is there a DR1?"); data levels L1–L4, Detector vs Skycell products, ASDF format, file names; MAST query (`astroquery` `MastMissions`) for a real L2 image of NGC 1316 (Fornax A), opened lazily from the cloud with `roman_datamodels`: tree, units, DQ flags, WCS; its L4 Parquet catalogue; what OpenUniverse2024 contains and how to read one layer of a coadd | ~1 min | ~45 MB saved, ~80 MB streamed |
+| [00_download_and_data_products](00_download_and_data_products.ipynb) | Quick tour of every product, each with one small read and one plot: release facts, how the levels fit together, file names, MAST access; L1 ramps, guide-window and FACE files; an L2 image of NGC 1316 (arrays, DQ bits, WCS) and its companion files; L4 catalogue and segmentation map; L3 skycell mosaic and its coverage; detector and skycell footprints; grism/prism images; a Coronagraph frame; the OpenUniverse2024 coadds, exposures, truth lists, pointings and input catalogues; units cheat sheet and citation | ~2 min (~40 s cached) | ~135 MB saved, ~160 MB streamed |
 | [01_real_catalog_and_image](01_real_catalog_and_image.ipynb) | Real L3 skycell mosaics + L4 catalogues in COSMOS (F062, F158, 2026-11-12): image with sources, colour picture, number counts and depth (S/N = 5 and 10), star/galaxy separation, colour–magnitude diagram, astrometry vs Gaia DR3 (with proper motions), F062 photometry vs Pan-STARRS1 | ~1 min | ~50 MB saved, ~220 MB streamed |
 | [02_simulated_photometry_vs_truth](02_simulated_photometry_vs_truth.ipynb) | OpenUniverse2024 coadd block in Y106/J129/H158: units and zero points checked against the truth, `sep` detection and Kron photometry, measured vs true magnitude, completeness, colours, colour image, same sky in the matching Rubin simulation | ~1 min | ~115 MB saved, ~11 MB streamed |
 | [03_galsim_roman_psf_and_mock_images](03_galsim_roman_psf_and_mock_images.ipynb) | `galsim.roman`: filter curves, PSF in several filters and on all 18 detectors (FWHM vs wavelength), a mock exposure with sky and noise, a weak-lensing shear and PSF dilution, Roman vs Euclid-like vs Rubin-like resolution | < 1 min | none |
@@ -35,26 +38,31 @@ exoplanets (microlensing towards the Milky Way bulge) and galaxy and star format
 | [09_blending_with_truth](09_blending_with_truth.ipynb) | Use simulated positions and brightnesses to estimate how much light neighbours contribute at each source centre. Repeat with a wider model beam. | ~5–15 s cached | 42 MB |
 
 \*Runtimes measured on a NERSC login node, including first downloads for 00–02. Times for 04–09 use cached files. These exercises reuse products from 00–02.
-All downloads go to `data/` next to the notebooks (not tracked by git) and are reused on later runs: about 170 MB when running the notebooks,
-about 385 MB with `download_data.py` (which also fetches the full real L2 image of notebook 00). Notebooks 00 and 02 share some files,
+All downloads go to `data/` next to the notebooks (not tracked by git) and are reused on later runs: about 230 MB when running the notebooks,
+about 450 MB with `download_data.py` (which also fetches the full real L2 image of notebook 00). Notebooks 00, 01 and 02 share some files,
 but each notebook downloads what it needs, so they can be run in any order.
 
 ## Getting the data
 
+What each product is and where it lives: [DATA.md](DATA.md).
 Each notebook downloads what it needs into `data/` the first time it runs and reuses the files afterwards.
 To get everything in one go (e.g. before working offline), run once from this folder:
 
 ```bash
-python download_data.py            # all notebooks, into data/  (about 385 MB, ~1 min at NERSC)
+python download_data.py            # all notebooks, into data/  (about 450 MB, ~2 min at NERSC)
 python download_data.py --list     # only show what would be downloaded, with approximate sizes
+python download_data.py --only 00  # one small example of every data product in DATA.md (about 135 MB)
+python download_data.py --only 00 --full-l2   # the same plus the full 215 MB L2 image (notebook 00 then runs offline)
 python download_data.py --only 01  # only the data of notebook 01 (choices 00–09)
 python download_data.py --outdir /path/to/folder --force   # other folder / download again
 ```
 
 * The script and the notebooks call the same functions in `helpers.py`, so the file names are identical and the notebooks find the files.
 * It skips files that already exist, retries on timeouts and server errors (e.g. HTTP 502), and ends with a summary (files and total MB).
-* It also downloads the **full real L2 image** (215 MB) that notebook 00 otherwise streams in parts, and it saves the MAST, Gaia and Pan-STARRS query results,
-  so that notebooks 00–02 run offline too (only the cells that list archive folders are skipped without a connection).
+* The full run also downloads the **full real L2 image** (215 MB) that notebook 00 otherwise streams in parts (with `--only 00` add `--full-l2`), and it saves the MAST,
+  Gaia and Pan-STARRS query results, so that notebooks 00–02 run offline too (only the cells that list archive folders are skipped without a connection).
+* Big files are never downloaded whole when a part is enough: the L1 ramp (550 MB, behind a MAST signed link) is read as its 6.5 kB metadata tree plus 4 MB of pixels,
+  segmentation maps and mosaic context arrays as single compressed arrays (~1 MB), and mosaics as 2.2′ cutouts.
 * Notebook 03 needs no downloads: GalSim's Roman PSF and filter files are installed together with GalSim.
 
 ## How to run
@@ -93,6 +101,6 @@ python download_data.py --outdir /path/to/folder --force   # other folder / down
 * Mosaics are ~500 MB and their arrays are compressed as a whole, so even a small cutout requires reading the whole image array (~110 MB); notebook 01 saves 2.2′ cutouts.
 * **OpenUniverse2024 is a simulation** based on pre-launch models (GalSim's Roman PSF and detector model). Its coadd pixels are electrons per (0.11″)² per
   139.8 s exposure; the `mag` column of its truth files is **not** an AB magnitude (notebook 02 shows the conversion).
-* The `preview` part of OpenUniverse2024 (central 20′ × 20′) is uncompressed FITS, so single layers can be read remotely; the `full` coadds are `.fits.gz` (~450 MB each, whole-file downloads only).
+* The `preview` coadds of OpenUniverse2024 (central 20′ × 20′) are uncompressed FITS, so single layers can be read remotely; the single-exposure images (`.fits.gz`, 20–40 MB) and the `full` coadds (`.fits.gz`, ~450 MB each) are gzip-compressed (whole-file downloads only).
 * Optional shortcut for LSST DESC members at NERSC (not used by the notebooks): copies of the Roman simulations under
   `/global/cfs/cdirs/lsst/production/roman-desc-sims/Roman_data` and `/global/cfs/cdirs/lsst/shared/external/roman`.

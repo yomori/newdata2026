@@ -7,16 +7,22 @@ project:
     - index.qmd
     - README.md
     - euclid_q1/README.md
+    - euclid_q1/DATA.md
     - euclid_q1/??_*.ipynb
     - spherex_dr1/README.md
+    - spherex_dr1/DATA.md
     - spherex_dr1/??_*.ipynb
     - roman/README.md
+    - roman/DATA.md
     - roman/??_*.ipynb
     - rubin_dp2/README.md
+    - rubin_dp2/DATA.md
     - rubin_dp2/??_*.ipynb
     - spt3g_edfs/README.md
+    - spt3g_edfs/DATA.md
     - spt3g_edfs/??_*.ipynb
     - kedfs_dr1/README.md
+    - kedfs_dr1/DATA.md
     - kedfs_dr1/??_*.ipynb
   resources:
     - web/library.js

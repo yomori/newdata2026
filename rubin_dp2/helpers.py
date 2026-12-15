@@ -47,6 +47,31 @@ NERSC_VISIT_DETECTOR = NERSC_HATS / "public-files" / "visit_detector.parquet"
 NERSC_COADDS = Path("/global/cfs/cdirs/lsst/shared/rubin/rucio/dp2/LSSTCam/runs/DRP/DP2/v30_0_8/DM-55060/"
                     "deep_coadd_rewrite/20260618T031503Z/deep_coadd")
 
+# The same DESC copy also holds the original "Butler" files of DP2 (one Parquet or FITS file per tract,
+# patch or visit), which include products that are not in HATS format: Source, ShearObject,
+# IsolatedStarStellarMotions, SSObject/SSSource, Visit, visit_summary, survey property maps, ...
+# Each product lives in one or more "run" folders; the patterns below find them without a broad search.
+NERSC_RUCIO = Path("/global/cfs/cdirs/lsst/shared/rubin/rucio/dp2/LSSTCam")
+NERSC_DRP = NERSC_RUCIO / "runs" / "DRP" / "DP2"
+BUTLER_PATTERNS = {
+    "visit_table": "v30_0_0/DM-53881/stage2/*/visit_table/*.parq",
+    "visit_summary": "v30_0_0/DM-53881/stage2/*/visit_summary/{day_obs}/{band}/*/{visit}/*.fits",
+    "source": "v30_0_0/DM-53881/stage4/*/source/{day_obs}/{band}/*/{visit}/*.parq",
+    "isolated_star_stellar_motions": "v30_0_6/DM-53881/stage2/*/isolated_star_stellar_motions/{tract}/*.parq",
+    "object_shear_all": "v30_0_8/DM-55060/stage3/*/object_shear_all/{tract}/*.parq",
+    "object_scarlet_models": "v30_0_8/DM-55060/stage3/*/object_scarlet_models/{tract}/{patch}/*.scarlet",
+    "deep_coadd_input_summary": "v30_0_8/DM-55060/stage3/*/deep_coadd_input_summary/*.parq",
+    "ss_object": "v30_0_8/DM-55060/stage4/*/ss_object/*.parq",
+    "ss_source": "v30_0_8/DM-55060/stage4/*/ss_source/*.parq",
+    "property_map": "v30_0_8/DM-55060/stage3/*/{map_name}/{band}/*.hsp",
+}
+NERSC_PASSBANDS = NERSC_RUCIO / "calib" / "fgcmcal" / "DM-50154" / "standard_passband"
+
+
+class NotAvailable(RuntimeError):
+    """Raised when a DP2 product cannot be reached from the current SOURCE (e.g. a Butler-only product on the RSP API)."""
+
+
 # Rubin Science Platform (RSP)
 RSP_TAP_URL = "https://data.lsst.cloud/api/tap"
 RSP_SIA_URL = "https://data.lsst.cloud/api/sia/dp2/query"
@@ -57,7 +82,11 @@ RSP_HATS_CANDIDATES = [Path("/rubin/lsdb_data/dp2"), Path("/rubin/lsdb_data")]
 # Public, non-Rubin data used for comparisons
 DESI_DR1_NERSC = Path("/global/cfs/cdirs/desi/public/dr1/spectro/redux/iron")
 DESI_DR1_URL = "https://data.desi.lbl.gov/public/dr1/spectro/redux/iron"
-SCHEMA_URL = "https://raw.githubusercontent.com/lsst/sdm_schemas/main/python/lsst/sdm/schemas/drp_base.yaml"
+# Official column descriptions: lsst/sdm_schemas (dp2.yaml lists the DP2 columns, drp_base.yaml defines them).
+# Pinned to a weekly tag so that the descriptions do not change under the notebooks.
+SCHEMA_TAG = "w.2026.50"
+SCHEMA_URL = f"https://raw.githubusercontent.com/lsst/sdm_schemas/{SCHEMA_TAG}/python/lsst/sdm/schemas/drp_base.yaml"
+SCHEMA_DP2_URL = f"https://raw.githubusercontent.com/lsst/sdm_schemas/{SCHEMA_TAG}/python/lsst/sdm/schemas/dp2.yaml"
 SPT_LAMBDA_URL = "https://lambda.gsfc.nasa.gov/data/suborbital/SPT/"
 
 BANDS = ["u", "g", "r", "i", "z", "y"]
@@ -143,7 +172,7 @@ def plain_dtypes(df):
     Missing numbers become NaN; integer columns with missing values become float;
     missing True/False flags become False (the matching flux is NaN anyway).
     """
-    out = pd.DataFrame(index=range(len(df)))
+    out = {}                                           # build all columns first, then one DataFrame
     for name in df.columns:
         col = df[name]
         kind = str(col.dtype)
@@ -164,7 +193,7 @@ def plain_dtypes(df):
                 out[name] = values.fillna(False).to_numpy(dtype=bool)      # masked True/False column from TAP
             else:
                 out[name] = values.to_numpy()
-    return out
+    return pd.DataFrame(out, index=range(len(df)))
 
 
 def cached_frame(filename, make_frame):
@@ -414,7 +443,7 @@ def photoz_cone(ra, dec, radius_arcsec, filename, columns=None):
     """
     def _make():
         if not lsdb_available():
-            raise RuntimeError("The DP2 photo-z are only available as HATS files: run at NERSC (lsst group) or "
+            raise NotAvailable("The DP2 photo-z are only available as HATS files: run at NERSC (lsst group) or "
                                "inside the RSP Notebook Aspect (/rubin/lsdb_data). They are not in the TAP service.")
         cat = open_hats("object_photoz", columns=columns or "all", ra=ra, dec=dec, radius_arcsec=radius_arcsec)
         return compute(cat)
@@ -601,8 +630,11 @@ def _nersc_cutout(ra, dec, band, size_arcsec, tract, patch):
     return out
 
 
-def _rsp_cutout(ra, dec, band, size_arcsec, tract, patch):
-    """SODA cutout from the RSP, following the DP2 API tutorials 102.2 and 102.3 (NOT TESTED)."""
+def _rsp_cutout(ra, dec, band, size_arcsec, tract, patch, dpsubtype="lsst.deep_coadd", calib_level=3):
+    """SODA cutout from the RSP, following the DP2 API tutorials 102.2 and 102.3 (NOT TESTED).
+
+    dpsubtype: lsst.deep_coadd (default), lsst.template_coadd, lsst.visit_image or lsst.difference_image.
+    """
     import pyvo
     from pyvo.dal.adhoc import DatalinkResults, SodaQuery
     import astropy.units as u
@@ -610,14 +642,17 @@ def _rsp_cutout(ra, dec, band, size_arcsec, tract, patch):
 
     def _run():
         sia = pyvo.dal.SIA2Service(RSP_SIA_URL, session=session, check_baseurl=False)
-        found = sia.search(pos=(ra, dec, 0.001), calib_level=3, dpsubtype="lsst.deep_coadd").to_table()
+        query = {"pos": (ra, dec, 0.001), "dpsubtype": dpsubtype}
+        if calib_level is not None:
+            query["calib_level"] = calib_level
+        found = sia.search(**query).to_table()
         rows = [row for row in found if str(row["lsst_band"] if "lsst_band" in found.colnames
                                             else row["em_filter_name"]).strip() == band]
-        if "lsst_tract" in found.colnames:          # several overlapping patches: prefer the requested one
+        if tract is not None and "lsst_tract" in found.colnames:   # several overlapping patches: prefer the requested one
             same = [row for row in rows if int(row["lsst_tract"]) == int(tract) and int(row["lsst_patch"]) == int(patch)]
             rows = same or rows
         if not rows:
-            raise RuntimeError(f"no {band}-band deep coadd found at ({ra}, {dec})")
+            raise RuntimeError(f"no {band}-band {dpsubtype} image found at ({ra}, {dec})")
         datalink = DatalinkResults.from_result_url(rows[0]["access_url"], session=session)
         soda = SodaQuery.from_resource(datalink, datalink.get_adhocservice_by_id("cutout-sync-maskedimage"),
                                        session=session)
@@ -646,6 +681,9 @@ def read_cutout(path):
         mask_header = hdul[index["MASK"]].header
         result["mask_bits"] = {mask_header[k]: mask_header[k.replace("MSKN", "MSKM")]
                                for k in mask_header if k.startswith("MSKN")}
+        # one-line meaning of each mask plane (MSKDnnnn keywords; present in DP2 deep coadds)
+        result["mask_descriptions"] = {mask_header[k]: mask_header.get(k.replace("MSKN", "MSKD"), "")
+                                       for k in mask_header if k.startswith("MSKN")}
         result["psf"] = hdul["PSF"].data if "PSF" in names else None
     return result
 
@@ -655,23 +693,67 @@ def read_cutout(path):
 # ---------------------------------------------------------------------------
 
 def schema_columns():
-    """Every DP2 catalogue column with its unit and description (public lsst/sdm_schemas file); data/dp2_schema_columns.csv."""
+    """Every column of every DP2 TAP table, with unit, data type and description; data/dp2_schema_columns.csv.
+
+    Built from the public Rubin schema files on GitHub (lsst/sdm_schemas, tag SCHEMA_TAG):
+    dp2.yaml lists which columns each DP2 table has, and drp_base.yaml holds their
+    definitions. The result has exactly the columns of the DP2 TAP tables
+    (e.g. 1,248 for Object, as on dp2.lsst.io).
+    """
     path = data_path("dp2_schema_columns.csv")
     if path.exists():
-        return pd.read_csv(path, keep_default_na=False)
+        frame = pd.read_csv(path, keep_default_na=False)
+        if "schema_version" in frame.columns:      # files from an older version of this function are rebuilt
+            return frame
     import requests
     import yaml
-    text = retry(lambda: requests.get(SCHEMA_URL, timeout=60).text, what="schema download")
+    def _get(url):
+        resp = requests.get(url, timeout=60)
+        resp.raise_for_status()                    # an HTTP error (e.g. 503) is retried, not parsed as YAML
+        return resp.text
+
+    dp2 = yaml.safe_load(retry(_get, SCHEMA_DP2_URL, what="schema download"))
+    base = yaml.safe_load(retry(_get, SCHEMA_URL, what="schema download"))
+    definitions = {t["name"]: {c["name"]: c for c in t["columns"]} for t in base["tables"]}
     rows = []
-    for table in yaml.safe_load(text)["tables"]:
-        for column in table["columns"]:
-            rows.append({"table": table["name"], "column": column["name"],
-                         "unit": column.get("ivoa:unit", ""), "datatype": column.get("datatype", ""),
-                         "description": " ".join(str(column.get("description", "")).split())})
+    for table in dp2["tables"]:
+        for base_table, columns in table["columnRefs"]["base"].items():
+            for name, override in columns.items():
+                column = dict(definitions[base_table][name])
+                column.update(override or {})
+                rows.append({"table": table["name"], "column": name,
+                             "unit": column.get("ivoa:unit", ""), "datatype": column.get("datatype", ""),
+                             "description": " ".join(str(column.get("description", "")).split()),
+                             "schema_version": f"dp2 {dp2.get('version', '')} ({SCHEMA_TAG})"})
     frame = pd.DataFrame(rows)
     frame.to_csv(path, index=False)
-    print(f"saved dp2_schema_columns.csv ({len(frame)} column descriptions)")
+    print(f"saved dp2_schema_columns.csv ({len(frame)} columns in {frame['table'].nunique()} tables)")
     return frame
+
+
+def schema_table(table):
+    """The official columns of one DP2 TAP table (name, unit, datatype, description) as a DataFrame."""
+    schema = schema_columns()
+    out = schema[schema["table"] == table].drop(columns=["table", "schema_version"]).reset_index(drop=True)
+    if out.empty:
+        raise ValueError(f"no DP2 table called {table!r}; tables are: {sorted(schema['table'].unique())}")
+    return out
+
+
+def column_stems(table):
+    """Columns of a DP2 table with the band prefix replaced by '{band}_' (one row per kind of column).
+
+    Example: u_psfFlux ... y_psfFlux become one row '{band}_psfFlux' with n_bands = 6.
+    """
+    frame = schema_table(table)
+    frame["stem"] = [("{band}_" + c[2:].replace(f"_{c[0]}_", "_{band}_")) if c[:2] in [f"{b}_" for b in BANDS] else c
+                     for c in frame["column"]]
+    frame["description"] = [d.replace(c[:2].rstrip("_") + "-band", "{band}-band") if s.startswith("{band}") else d
+                            for c, s, d in zip(frame["column"], frame["stem"], frame["description"])]
+    grouped = frame.groupby("stem", sort=False).agg(n_bands=("column", "size"), unit=("unit", "first"),
+                                                    datatype=("datatype", "first"),
+                                                    description=("description", "first")).reset_index()
+    return grouped
 
 
 def describe(columns, table="Object"):
@@ -684,8 +766,9 @@ def describe(columns, table="Object"):
             unit = f" [{row['unit']}]" if row["unit"] else ""
             print(f"{name}{unit}: {row['description']}")
         else:
-            print(f"{name}: (not in the {table} schema; columns added in the HATS files, e.g. <band>_psfMag, "
-                  "are conversions of the flux columns)")
+            print(f"{name}: (not in the {table} TAP schema; the HATS files add a few columns, e.g. <band>_kronMag, "
+                  "and the nested light curves add midpointMjdTai and psfMag: see https://docs.lsdb.io, "
+                  "'About the EDP2 HATS Catalogs')")
 
 
 # ---------------------------------------------------------------------------
@@ -830,3 +913,420 @@ def cosmos_cutout(objects, band="r"):
     nearest = ((objects["coord_ra"] - ra) ** 2 + (objects["coord_dec"] - dec) ** 2).idxmin()
     tract, patch = int(objects.loc[nearest, "tract"]), int(objects.loc[nearest, "patch"])
     return coadd_cutout(ra, dec, band, 60, tract, patch, f"cosmos_deep_coadd_{band}_60as.fits")
+
+
+# ---------------------------------------------------------------------------
+# More DP2 products (notebook 00 shows one small example of each)
+#
+# At NERSC these read the original "Butler" files of the DESC copy (see
+# BUTLER_PATTERNS). On the RSP, products that are in the TAP service are read
+# with TAP (NOT TESTED); products that are only served by the Butler raise
+# NotAvailable (use the Butler inside the RSP Notebook Aspect instead).
+# ---------------------------------------------------------------------------
+
+def day_obs_of(visit):
+    """Observing night (YYYYMMDD) of a DP2 visit: the first 8 digits of the visit number (as in the Butler file paths)."""
+    return int(str(int(visit))[:8])
+
+
+def butler_file(dataset_type, **keys):
+    """Path of one DP2 Butler file in the DESC copy at NERSC (searched only in the known run folders)."""
+    if SOURCE != "nersc":
+        raise NotAvailable(f"'{dataset_type}' is read from the Butler files of the NERSC copy; on the RSP use the "
+                           "Butler in the Notebook Aspect (see dp2.lsst.io, 'Butler tips').")
+    pattern = BUTLER_PATTERNS[dataset_type].format(**keys)
+    files = sorted(NERSC_DRP.glob(pattern))
+    if not files:
+        raise FileNotFoundError(f"no {dataset_type} file matching {NERSC_DRP / pattern}")
+    return files[-1]                     # several runs: the newest one
+
+
+def _rsp_only(what):
+    if SOURCE == "nersc":
+        raise NotAvailable(f"{what} is only served by the RSP TAP service (no copy at NERSC).")
+
+
+def _save_atomic(path, write):
+    """Call write(tmp_path), then rename tmp_path to path (no half-written files after an interruption)."""
+    tmp = path.with_name("tmp_" + path.name)
+    write(tmp)
+    tmp.rename(path)
+    print(f"saved {path.name} ({path.stat().st_size / 1e6:.2f} MB)")
+    return path
+
+
+def _cone_filter(frame, ra, dec, radius_arcsec, ra_col="ra", dec_col="dec"):
+    sep = sep_deg(ra, dec, frame[ra_col].to_numpy(float), frame[dec_col].to_numpy(float)) * 3600
+    return frame[sep < radius_arcsec].reset_index(drop=True)
+
+
+def _parquet_box(path, ra, dec, radius_arcsec, columns=None, ra_col="ra", dec_col="dec", extra=None):
+    """Rows of a Parquet file inside a box around (ra, dec) (pyarrow reads only the needed columns)."""
+    import pyarrow.compute as pc
+    import pyarrow.dataset as ds
+    radius = radius_arcsec / 3600
+    cosdec = max(np.cos(np.radians(dec)), 1e-3)
+    box = ((pc.field(dec_col) > dec - radius) & (pc.field(dec_col) < dec + radius) &
+           (pc.field(ra_col) > ra - radius / cosdec) & (pc.field(ra_col) < ra + radius / cosdec))
+    if extra is not None:
+        box = box & extra
+    return ds.dataset(path, format="parquet").to_table(columns=columns, filter=box).to_pandas()
+
+
+# --- HATS sky maps (where the catalogue has rows) ---------------------------
+
+def hats_skymap(collection, order, filename):
+    """Copy the HATS sky map of a collection (number of rows per HEALPix pixel, nested order `order`) to data/.
+
+    These small FITS files (skymap.<order>.fits) come with every HATS catalogue and
+    make a quick footprint map. Orders 2, 4, 6 and 8 exist for DP2.
+    """
+    import shutil
+    path = data_path(filename)
+    if path.exists():
+        return path
+    base = hats_base()
+    if base is None or not base.exists():
+        raise NotAvailable("HATS files are only readable at NERSC (lsst group) or inside the RSP Notebook Aspect.")
+    properties = dict(line.split("=", 1) for line in (base / collection / "collection.properties").read_text().splitlines()
+                      if "=" in line and not line.startswith("#"))
+    source = base / collection / properties["hats_primary_table_url"].strip() / f"skymap.{int(order)}.fits"
+    return _save_atomic(path, lambda tmp: shutil.copyfile(source, tmp))
+
+
+# --- Visit, Source, visit_summary -------------------------------------------
+
+def visit_table(filename):
+    """The whole DP2 Visit table (one row per visit, ~28,700 rows); data/<filename>."""
+    def _make():
+        if SOURCE == "nersc":
+            return pd.read_parquet(butler_file("visit_table"))
+        return rsp_tap(f"SELECT * FROM {RSP_TAP_SCHEMA}.Visit")
+    return cached_frame(filename, _make)
+
+
+def pick_ccd(ccds, ra, dec, band="r"):
+    """(visit, detector) of a good CCD image: in `band`, from the visit with the smallest seeing, CCD nearest (ra, dec)."""
+    one_band = ccds[ccds["band"] == band]
+    best_visit = one_band.groupby("visitId")["seeing"].median().idxmin()
+    rows = one_band[one_band["visitId"] == best_visit]
+    nearest = sep_deg(ra, dec, rows["ra"].to_numpy(), rows["dec"].to_numpy()).argmin()
+    return int(best_visit), int(rows["detector"].iloc[nearest])
+
+
+def source_ccd(visit, detector, band, filename):
+    """All Source columns for one CCD image (one visit, one detector); data/<filename>.
+
+    nersc: from the Butler file of that visit (one Parquet file per visit, ~200 MB; only one CCD is kept).
+    rsp:   TAP query on Source (NOT TESTED).
+    """
+    def _make():
+        if SOURCE == "nersc":
+            import pyarrow.compute as pc
+            import pyarrow.dataset as ds
+            path = butler_file("source", day_obs=day_obs_of(visit), band=band, visit=int(visit))
+            table = ds.dataset(path, format="parquet").to_table(filter=pc.field("detector") == int(detector))
+            return table.to_pandas()
+        return rsp_tap(f"SELECT * FROM {RSP_TAP_SCHEMA}.Source WHERE visit = {int(visit)} AND detector = {int(detector)}")
+    return cached_frame(filename, _make)
+
+
+def visit_summary_table(visit, band, filename):
+    """The per-detector table of a visit_summary file (FITS, one row per CCD of the visit); data/<filename>.
+
+    visit_summary is a Butler-only product. Its first table HDU (kept here) holds the
+    summary numbers and the sky corners of every CCD; the other HDUs hold the PSF
+    models, WCS and calibration objects (readable only with the LSST software) and
+    are dropped to keep the file small.
+    """
+    from astropy.io import fits
+    path = data_path(filename)
+    if path.exists():
+        return path
+    source = butler_file("visit_summary", day_obs=day_obs_of(visit), band=band, visit=int(visit))
+    with fits.open(source) as hdul:
+        out = fits.HDUList([fits.PrimaryHDU(header=hdul[0].header), fits.BinTableHDU(hdul[1].data, hdul[1].header)])
+        out[0].header["ORIGFILE"] = source.name[:68]
+        for number, hdu in enumerate(hdul):            # remember what the original file contained
+            rows = f", {hdu.header['NAXIS2']} rows" if hdu.header.get("XTENSION") == "BINTABLE" else ""
+            out[0].header.add_history(f"original HDU {number}: {hdu.name or '(no name)'}{rows}")
+        return _save_atomic(path, lambda tmp: out.writeto(tmp))
+
+
+# --- the full deep coadd file ------------------------------------------------
+
+def deep_coadd_file(tract, patch, band, filename, ra=None, dec=None):
+    """One complete DP2 deep_coadd file (all 14 HDUs, ~35 MB); data/<filename>.
+
+    nersc: a copy of the file from the DESC copy.
+    rsp:   SIA search at (ra, dec), a position inside the patch, + DataLink download of the
+           full file (API tutorial 102.2; NOT TESTED).
+    """
+    import shutil
+    path = data_path(filename)
+    if path.exists():
+        return path
+    if SOURCE == "nersc":
+        source = coadd_file(tract, patch, band)
+        return _save_atomic(path, lambda tmp: shutil.copyfile(source, tmp))
+    return _save_atomic(path, lambda tmp: tmp.write_bytes(_rsp_full_image("lsst.deep_coadd", band, tract=tract,
+                                                                             patch=patch, ra=ra, dec=dec)))
+
+
+def _rsp_full_image(subtype, band, tract=None, patch=None, ra=None, dec=None):
+    """Download a whole image file from the RSP via SIA + DataLink (NOT TESTED)."""
+    import pyvo
+    from pyvo.dal.adhoc import DatalinkResults
+    session = rsp_session()
+    if ra is None or dec is None:
+        raise ValueError("on the RSP, give ra and dec of a position inside the image")
+
+    def _run():
+        sia = pyvo.dal.SIA2Service(RSP_SIA_URL, session=session, check_baseurl=False)
+        found = sia.search(pos=(ra, dec, 0.001), dpsubtype=subtype).to_table()
+        rows = [r for r in found if str(r["lsst_band"] if "lsst_band" in found.colnames else r["em_filter_name"]).strip() == band]
+        if tract is not None and "lsst_tract" in found.colnames:
+            rows = [r for r in rows if int(r["lsst_tract"]) == int(tract) and int(r["lsst_patch"]) == int(patch)] or rows
+        if not rows:
+            raise RuntimeError(f"no {subtype} image in band {band} at ({ra}, {dec})")
+        datalink = DatalinkResults.from_result_url(rows[0]["access_url"], session=session)
+        resp = session.get(datalink.getrecord(0).get("access_url"), timeout=600)
+        resp.raise_for_status()
+        return resp.content
+
+    return retry(_run, what="RSP image download")
+
+
+def rsp_image_cutout(subtype, ra, dec, band, size_arcsec, filename, calib_level=None):
+    """A cutout of any DP2 image type from the RSP SODA service; data/<filename>. NOT TESTED.
+
+    subtype: 'lsst.deep_coadd', 'lsst.template_coadd', 'lsst.visit_image', 'lsst.difference_image'
+    (dp2.lsst.io image pages). Visit, difference and template images are part of the
+    full DP2 release (planned for 15 December 2026); the NERSC copy does not have them.
+    """
+    path = data_path(filename)
+    if path.exists():
+        return path
+    if SOURCE == "nersc":
+        raise NotAvailable(f"{subtype} images are not in the NERSC copy (it holds the Early DP2 deep coadds only). "
+                           "Use SOURCE='rsp' after the full DP2 release.")
+    content = _rsp_cutout(ra, dec, band, size_arcsec, None, None, dpsubtype=subtype, calib_level=calib_level)
+    return _save_atomic(path, lambda tmp: tmp.write_bytes(content))
+
+
+# --- survey property maps (HealSparse) ----------------------------------------
+
+PROPERTY_MAPS = {   # map name -> (description, unit), from dp2.lsst.io "Survey property maps"
+    "deepCoadd_exposure_time_consolidated_map_sum": ("Total exposure time accumulated per sky position", "s"),
+    "deepCoadd_epoch_consolidated_map_min": ("Earliest observation epoch", "MJD"),
+    "deepCoadd_epoch_consolidated_map_max": ("Latest observation epoch", "MJD"),
+    "deepCoadd_epoch_consolidated_map_mean": ("Mean observation epoch", "MJD"),
+    "deepCoadd_psf_size_consolidated_map_weighted_mean": ("Weighted mean PSF width (determinant radius)", "pixel"),
+    "deepCoadd_psf_e1_consolidated_map_weighted_mean": ("Weighted mean PSF ellipticity e1", ""),
+    "deepCoadd_psf_e2_consolidated_map_weighted_mean": ("Weighted mean PSF ellipticity e2", ""),
+    "deepCoadd_psf_maglim_consolidated_map_weighted_mean": ("Weighted mean 5-sigma PSF magnitude limit", "mag(AB)"),
+    "deepCoadd_sky_background_consolidated_map_weighted_mean": ("Weighted mean sky background", "nJy"),
+    "deepCoadd_sky_noise_consolidated_map_weighted_mean": ("Weighted mean standard deviation of the sky", "nJy"),
+    "deepCoadd_dcr_dra_consolidated_map_weighted_mean": ("DCR-induced shift in RA (proportionality factor)", ""),
+    "deepCoadd_dcr_ddec_consolidated_map_weighted_mean": ("DCR-induced shift in Dec (proportionality factor)", ""),
+    "deepCoadd_dcr_e1_consolidated_map_weighted_mean": ("DCR-induced change in PSF e1 (proportionality factor)", ""),
+    "deepCoadd_dcr_e2_consolidated_map_weighted_mean": ("DCR-induced change in PSF e2 (proportionality factor)", ""),
+}
+
+
+def property_map_coverage(filename, map_name="deepCoadd_psf_maglim_consolidated_map_weighted_mean"):
+    """Which coarse HEALPix pixels (nside 32, nested) hold deep-coadd data, per band; data/<filename>.
+
+    Reads only the small coverage index of each HealSparse map (needs the healsparse package).
+    """
+    def _make():
+        import healsparse
+        rows = []
+        for band in BANDS:
+            cov = healsparse.HealSparseCoverage.read(butler_file("property_map", map_name=map_name, band=band))
+            pixels = np.flatnonzero(cov.coverage_mask)
+            rows.append(pd.DataFrame({"band": band, "nside": cov.nside_coverage, "pixel": pixels}))
+        return pd.concat(rows, ignore_index=True)
+    return cached_frame(filename, _make)
+
+
+def property_map_region(map_name, band, ra, dec, filename, nside_out=4096):
+    """Values of one survey property map in the coarse pixel (nside 32, ~1.8 deg wide) that contains (ra, dec).
+
+    The map (nside 32768, ~6" pixels) is averaged down to nside_out and saved as
+    data/<filename> (Parquet: HEALPix pixel number at nside_out, nested; ra; dec; value).
+    Unit and description are in PROPERTY_MAPS. Butler-only product: NERSC route only.
+    """
+    def _make():
+        import healsparse
+        import hpgeom
+        source = butler_file("property_map", map_name=map_name, band=band)
+        coverage_pixel = int(hpgeom.angle_to_pixel(32, ra, dec))
+        full = healsparse.HealSparseMap.read(source, pixels=[coverage_pixel])
+        small = full.degrade(nside_out, reduction="mean")
+        pixels = small.valid_pixels
+        pra, pdec = hpgeom.pixel_to_angle(nside_out, pixels)
+        return pd.DataFrame({"pixel": pixels, "ra": pra, "dec": pdec, "value": small.get_values_pix(pixels)})
+    return cached_frame(filename, _make)
+
+
+# --- coadd provenance, deblender models, passbands ---------------------------
+
+def deep_coadd_inputs(tract, patch, filename):
+    """Rows of deep_coadd_input_summary for one patch (which visit/detector images went into it); data/<filename>."""
+    def _make():
+        import pyarrow.compute as pc
+        import pyarrow.dataset as ds
+        dataset = ds.dataset(butler_file("deep_coadd_input_summary"), format="parquet")
+        return dataset.to_table(filter=(pc.field("tract") == int(tract)) & (pc.field("patch") == int(patch))).to_pandas()
+    return cached_frame(filename, _make)
+
+
+def tract_pixel(ra, dec, tract, patch, band="r"):
+    """(x, y) position of (ra, dec) in the pixel grid of the whole tract, using the WCS of a deep_coadd file.
+
+    Deep coadd files store their offset inside the tract as a second, linear WCS
+    ('A': CRVAL1A, CRVAL2A); scarlet models and provenance polygons use tract pixels.
+    """
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    header = fits.getheader(coadd_file(tract, patch, band), "IMAGE")
+    x, y = WCS(header).world_to_pixel_values(ra, dec)
+    return float(x) + header["CRVAL1A"] - header["CRPIX1A"] + 1, float(y) + header["CRVAL2A"] - header["CRPIX2A"] + 1
+
+
+def scarlet_blend_sample(tract, patch, filename, ra=None, dec=None, min_sources=3, max_sources=8, max_size=80):
+    """One deblended 'blend' from object_scarlet_models, saved as a tiny zip in the original layout; data/<filename>.
+
+    The original file (one per patch, ~17 MB) is a zip archive with one JSON document per
+    parent footprint, plus 'metadata' (band order, PSF) and 'version'. Parents that were split
+    into several sources have blend_type 'hierarchical'; isolated objects store only their
+    footprint ('span_array'). We keep 'version', 'metadata' and one hierarchical parent with min_sources..max_sources deblended sources and a footprint no larger
+    than max_size pixels: the one nearest to (ra, dec) if given, else the first in name order.
+    """
+    import json
+    import zipfile
+    path = data_path(filename)
+    if path.exists():
+        return path
+    source = butler_file("object_scarlet_models", tract=int(tract), patch=int(patch))
+    target = tract_pixel(ra, dec, tract, patch) if ra is not None else None
+    with zipfile.ZipFile(source) as archive:
+        chosen, best = None, np.inf
+        for name in sorted(n for n in archive.namelist() if n.isdigit()):
+            blend = json.loads(archive.read(name))
+            if blend.get("blend_type") != "hierarchical":     # isolated objects only store their footprint
+                continue
+            n_sources = sum(len(child["sources"]) for child in blend["children"].values())
+            (height, width), (y0, x0) = blend["metadata"]["spans_shape"], blend["metadata"]["origin"]
+            if not (min_sources <= n_sources <= max_sources and max(height, width) <= max_size):
+                continue
+            distance = 0.0 if target is None else np.hypot(x0 + width / 2 - target[0], y0 + height / 2 - target[1])
+            if distance < best:
+                chosen, best = name, distance
+                if target is None:
+                    break
+        if chosen is None:
+            raise RuntimeError("no blend matched the selection")
+
+        def _write(tmp):
+            with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as out:
+                for name in ["version", "metadata", chosen]:
+                    out.writestr(name, archive.read(name))
+        return _save_atomic(path, _write)
+
+
+def standard_passbands(filename):
+    """The six DP2 standard passbands (full-system throughput vs wavelength, ugrizy) in one table; data/<filename>."""
+    def _make():
+        if SOURCE != "nersc":
+            raise NotAvailable("standard_passband is a Butler-only product (Notebook Aspect of the RSP).")
+        parts = []
+        for band in BANDS:
+            files = sorted((NERSC_PASSBANDS / band).glob("standard_passband_*.parq"))
+            part = pd.read_parquet(files[-1])
+            part.insert(0, "band", band)
+            parts.append(part)
+        return pd.concat(parts, ignore_index=True)
+    return cached_frame(filename, _make)
+
+
+# --- ShearObject, IsolatedStarStellarMotions ---------------------------------
+
+def shear_cone(ra, dec, radius_arcsec, tract, filename):
+    """ShearObject rows (all 67 columns, all five metadetection 'metaStep' copies) within a cone; data/<filename>.
+
+    nersc: from the Butler file object_shear_all of `tract`. rsp: TAP (NOT TESTED).
+    """
+    def _make():
+        if SOURCE == "nersc":
+            frame = _parquet_box(butler_file("object_shear_all", tract=int(tract)), ra, dec, radius_arcsec)
+            return _cone_filter(frame, ra, dec, radius_arcsec)
+        return rsp_tap(cone_adql("ShearObject", "ra", "dec", ["*"], ra, dec, radius_arcsec))
+    return cached_frame(filename, _make)
+
+
+def stellar_motions_cone(ra, dec, radius_arcsec, tract, filename):
+    """IsolatedStarStellarMotions rows (positions, proper motions, parallaxes) within a cone; data/<filename>.
+
+    In the Butler file `ra` runs from -180 to +180 deg (dp2.lsst.io known issue); here it is
+    converted to 0..360 deg as in TAP. rsp: TAP (NOT TESTED).
+    """
+    def _make():
+        if SOURCE == "nersc":
+            frame = pd.read_parquet(butler_file("isolated_star_stellar_motions", tract=int(tract)))
+            frame["ra"] = np.mod(frame["ra"], 360.0)
+            return _cone_filter(frame, ra, dec, radius_arcsec)
+        return rsp_tap(cone_adql("IsolatedStarStellarMotions", "ra", "dec", ["*"], ra, dec, radius_arcsec))
+    return cached_frame(filename, _make)
+
+
+# --- Solar System tables -----------------------------------------------------
+
+def ss_object_sample(filename, every=50):
+    """Every `every`-th row of SSObject (all 80 columns) plus the most-observed object; data/<filename>."""
+    def _make():
+        if SOURCE == "nersc":
+            table = pd.read_parquet(butler_file("ss_object"))
+            keep = np.zeros(len(table), dtype=bool)
+            keep[::every] = True
+            keep[int(table["nObs"].to_numpy().argmax())] = True
+            return table[keep].reset_index(drop=True)
+        sample = rsp_tap(f"SELECT TOP 6000 * FROM {RSP_TAP_SCHEMA}.SSObject")
+        top = rsp_tap(f"SELECT TOP 1 * FROM {RSP_TAP_SCHEMA}.SSObject ORDER BY nObs DESC")
+        return pd.concat([sample, top], ignore_index=True).drop_duplicates("ssObjectId")
+    return cached_frame(filename, _make)
+
+
+def ss_sources_of(ss_object_id, filename):
+    """All SSSource rows (one per detection) of one Solar System object; data/<filename>."""
+    def _make():
+        if SOURCE == "nersc":
+            import pyarrow.compute as pc
+            import pyarrow.dataset as ds
+            dataset = ds.dataset(butler_file("ss_source"), format="parquet")
+            return dataset.to_table(filter=pc.field("ssObjectId") == int(ss_object_id)).to_pandas()
+        return rsp_tap(f"SELECT * FROM {RSP_TAP_SCHEMA}.SSSource WHERE ssObjectId = {int(ss_object_id)}")
+    return cached_frame(filename, _make)
+
+
+# --- TAP-only tables (RSP) -----------------------------------------------------
+
+def rsp_table_sample(table, filename, where="", top=100):
+    """A few rows of a table that exists only in the RSP TAP service (mpc_orbits, CoaddPatches, ...). NOT TESTED."""
+    def _make():
+        _rsp_only(f"The {table} table")
+        return rsp_tap(f"SELECT TOP {int(top)} * FROM {RSP_TAP_SCHEMA}.{table} {where}")
+    return cached_frame(filename, _make)
+
+
+# --- the COSMOS examples of notebook 00 (shared with download_data.py) --------
+
+COSMOS_CENTER = (150.119, 2.206)
+
+
+def cosmos_tract_patch(objects):
+    """Tract and patch of the Object nearest to the COSMOS centre (the 2' Object sample of notebook 00)."""
+    ra, dec = COSMOS_CENTER
+    nearest = ((objects["coord_ra"] - ra) ** 2 + (objects["coord_dec"] - dec) ** 2).idxmin()
+    return int(objects.loc[nearest, "tract"]), int(objects.loc[nearest, "patch"])

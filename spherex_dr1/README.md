@@ -2,11 +2,13 @@
 
 SPHEREx is a NASA space telescope that takes a low-resolution spectrum (0.75–5.0 µm, resolving power R ≈ 35–130, 102 spectral channels) of every point on the sky, using linear variable filters on six detectors. Data Release 1 (DR1, released by IRSA on 12 November 2026) contains the first year of calibrated spectral images (all-sky Surveys 1 and 2) and a new all-sky spectral cube. There is no source catalogue yet, so these notebooks show how to get the data and measure spectra and redshifts yourself, with small amounts of data.
 
+Data description page: [DATA.md](DATA.md) (every DR1 product: file names, extensions, columns, flag bits, access routes, units, citation).
+
 ## Notebooks
 
 | Notebook | What it does | Runtime (first run / cached) | Data transferred / stored |
 |---|---|---|---|
-| [00_download_and_data_products.ipynb](00_download_and_data_products.ipynb) | What SPHEREx and DR1 are; finding images (IRSA SIA); one IRSA cutout with every extension explained (IMAGE, FLAGS, VARIANCE, ZODI, EPSF, WCS-WAVE); per-pixel wavelength and solid angle; the public S3 bucket; byte-range reads; spectral channels; the all-sky cube; what each access route costs | ~30 s / ~15 s | ~12 MB / 11 MB |
+| [00_download_and_data_products.ipynb](00_download_and_data_products.ipynb) | The basics of every DR1 product, each with one small real example and one plot: wide-survey and deep-field spectral images (all six extensions, flags, header, ePSF, wavelength per pixel), IRSA cutouts and byte-range reads, the all-sky cube, its HiPS pictures, the calibration files; sky coverage; archive services (SIA, TAP, DataLink); units; citation | ~2.5 min / ~15 s | ~60 MB / 33 MB |
 | [01_forced_photometry_spectrum.ipynb](01_forced_photometry_spectrum.ipynb) | Forced PSF photometry of a star and a galaxy in all ~230 DR1 images of each; spectra from 0.75 to 5 µm; check against 2MASS/WISE and against the galaxy's SDSS redshift (Hα, Paα, Brα, 3.3 µm PAH) | ~4 min / ~1 min | ~280 MB / ~65 MB |
 | [02_photoz_with_cigale.ipynb](02_photoz_with_cigale.ipynb) | Aperture photometry of 51 SDSS galaxies in 100 usable channels of the all-sky cube (byte-range read of a strip of one tile); SPHEREx channels added as CIGALE filters; CIGALE photo-z vs SDSS spec-z (NMAD, bias, outliers); best-fit SEDs and redshift likelihood; effect of adding SDSS *ugriz* | ~1.5 min / ~1 min | ~65 MB / ~50 MB (+ ~75 MB CIGALE output in `cigale_run/`) |
 | [03_observing_cadence](03_observing_cadence.ipynb) | Group detector records by observation ID to count distinct visits to a star. Plot the gaps to see how observations cluster in time. | ~5–15 s cached | ~0.3 MB / 0.3 MB |
@@ -23,18 +25,21 @@ Each notebook describes its inputs and ends with "What you learned" and "Things 
 
 ## Getting the data
 
+What each product is and how it is organised: [DATA.md](DATA.md). `python download_data.py --only 00` fetches one small example of every product listed there.
+
 Every notebook downloads what it needs into `data/` (next to the notebooks) and skips files that are already there. To fetch everything first (for example before working offline), run from this directory:
 
 ```bash
-python download_data.py            # data of all notebooks into ./data (about 120 MB on disk, ~350 MB transferred)
+python download_data.py            # data of all notebooks into ./data (about 145 MB on disk, ~400 MB transferred, ~6 min)
 python download_data.py --list     # show what would be downloaded (files and approximate sizes), download nothing
 python download_data.py --only 01  # only the files notebook 01 needs (choose from 00–09)
+python download_data.py --only 00  # one small example of every DR1 product in DATA.md (~33 MB)
 python download_data.py --outdir /path/to/data --force   # another folder; --force downloads again
 ```
 
-The script and the notebooks use the same download functions (in `helpers.py`), so the file names are identical and the notebooks find what the script fetched (checked: a fresh `python download_data.py` produces exactly the files the notebooks read, and notebooks 00–02 then ran with HTTP access blocked). Downloads are retried automatically when IRSA, S3 or SDSS return errors or time out; if a run still fails, run it again — complete files are kept. CIGALE's own model database (needed by notebook 02) is not data and is not handled by the script: install CIGALE with [`../install_cigale.sh`](../install_cigale.sh).
+The script and the notebooks use the same download functions (in `helpers.py`), so the file names are identical and the notebooks find what the script fetched (checked on 2026-12-14: a fresh `python download_data.py` produces exactly the files the notebooks read, and notebooks 00, 01 and 03–09 then ran with HTTP access blocked). Downloads are retried automatically when IRSA, S3 or SDSS return errors or time out; if a run still fails, run it again — complete files are kept. CIGALE's own model database (needed by notebook 02) is not data and is not handled by the script: install CIGALE with [`../install_cigale.sh`](../install_cigale.sh).
 
-All data come from public services without login: IRSA (SIA image search, cutout service, catalogues), the public S3 bucket `nasa-irsa-spherex` (read over plain HTTPS), the SDSS SkyServer and the SVO Filter Profile Service.
+All data come from public services without login: IRSA (SIA image search, TAP, DataLink, cutout service, catalogues), the public S3 bucket `nasa-irsa-spherex` (read over plain HTTPS), the SDSS SkyServer and the SVO Filter Profile Service.
 
 ## How to run
 

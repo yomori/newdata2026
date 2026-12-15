@@ -82,8 +82,11 @@ def main():
         name = SURVEYS[key]
         options.append(f'<a href="#{key}" data-filter="{key}">{name}<span>{len(entries)}</span></a>')
         note = '<p class="access">Rubin data rights required to run these notebooks. The public pages show code only.</p>' if key == "rubin_dp2" else ""
+        links = f'<a href="{key}/README.html">Survey guide <span aria-hidden="true">→</span></a>'
+        if (ROOT / key / "DATA.md").is_file():
+            links += f'<a href="{key}/DATA.html">Data products <span aria-hidden="true">→</span></a>'
         sections.append(f'''<section class="survey" id="{key}" aria-label="{name}">
-<div class="survey-heading"><h2>{name}</h2><a href="{key}/README.html">Survey guide <span aria-hidden="true">→</span></a></div>
+<div class="survey-heading"><h2>{name}</h2><span class="guide-links">{links}</span></div>
 {note}
 <ol>{"".join(entries)}</ol></section>''')
 

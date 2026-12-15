@@ -126,6 +126,7 @@ main > table a { overflow-wrap: anywhere; }
 .survey:first-of-type .survey-heading { margin-top: 1.6rem; }
 .survey-heading h2 { color: var(--ink); margin: 0; border: 0; padding: 0; font-size: 1.5rem; font-weight: 690; }
 .survey-heading a { color: var(--sea); font-weight: 600; font-size: .85rem; }
+.guide-links { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: flex-end; }
 .survey-heading a:hover,.status button:hover { text-decoration: underline; }
 .access { border-left: 3px solid #c18837; padding: .65rem 1rem; font-size: .89rem; background: #fcf3df; color: #674b21; }
 .survey ol { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); background: white; border-radius: 11px; }

@@ -5,6 +5,7 @@ Usage (from this directory):
     python download_data.py              # everything for notebooks 00–09 into ./data
     python download_data.py --list       # show what would be downloaded, download nothing
     python download_data.py --only 01    # only the files notebook 01 needs
+    python download_data.py --only 00    # one small example of every DR1 product described in DATA.md
     python download_data.py --outdir /some/where/data --force
 
 The notebooks call the same functions (in helpers.py), so the file names are identical
@@ -40,13 +41,13 @@ def main():
     outdir = Path(args.outdir)
 
     if args.list:
-        total = 0.0
+        sizes = {}
         for nb in args.only:
             print(f"notebook {nb}:")
             for name, what, mb in helpers.MANIFEST[nb]:
                 print(f"  {name:48s} {mb:6.1f} MB  {what}")
-                total += mb
-        print(f"approximate size on disk: {total:.0f} MB (files shared between notebooks are counted once per notebook)")
+                sizes[name] = mb
+        print(f"approximate size on disk: {sum(sizes.values()):.0f} MB (files shared between notebooks counted once)")
         print(f"output folder: {outdir}")
         return
 

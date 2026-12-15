@@ -9,6 +9,7 @@ The --source rsp route was written from the DP2 documentation and is untested.
 Usage (from this folder):
     python download_data.py                      # everything, from NERSC, into data/
     python download_data.py --list               # show what would be downloaded, download nothing
+    python download_data.py --only 00            # one small example of every DP2 product (see DATA.md)
     python download_data.py --only 00 03         # only the files for notebooks 00 and 03
     python download_data.py --source rsp         # use the RSP (TAP + SODA cutouts) instead of NERSC
     python download_data.py --outdir /some/folder
@@ -16,7 +17,10 @@ Usage (from this folder):
 
 The script calls the same functions (helpers.py) with the same arguments as the
 notebooks, so the file names are identical. Files that already exist are
-skipped. DP2 files are proprietary: keep --outdir out of public places.
+skipped. Products that cannot be reached from the chosen route (e.g. TAP-only
+tables at NERSC, or images that only the full DP2 release has) are reported as
+"skipped" and listed in the final summary. DP2 files are proprietary: keep
+--outdir out of public places.
 """
 
 import argparse
@@ -35,24 +39,68 @@ EDFS_A = (59.2, -49.2)
 EDFS = (61.2, -48.5)
 
 
+SKIPPED = []      # products that cannot be reached from the chosen route (e.g. TAP-only tables at NERSC)
+
+
+def step(what, function, *args, **kwargs):
+    """Fetch one product; if it is not available from this route, note it and carry on."""
+    try:
+        return function(*args, **kwargs)
+    except helpers.NotAvailable as err:
+        print(f"  skipped {what}: {err}")
+        SKIPPED.append(what)
+        return None
+
+
 # ---------------------------------------------------------------------------
 # What each notebook needs. Each step mirrors a cell of the notebook (same
 # arguments, so the same file names and columns).
 # ---------------------------------------------------------------------------
 
 def notebook_00():
+    """One small example of every DP2 product (the same calls, in the same order, as notebook 00)."""
     ra, dec = COSMOS
-    helpers.schema_columns()
+    step("column descriptions (schema)", helpers.schema_columns)
+    step("Visit table", helpers.visit_table, "dp2_visit_table.parquet")
+    step("HATS sky map of Object", helpers.hats_skymap, "object_collection", 6, "dp2_object_skymap_order6.fits")
     objects = helpers.cosmos_objects()
-    for band in ["g", "r", "i"]:
-        helpers.cosmos_cutout(objects, band)
+    tract, patch = helpers.cosmos_tract_patch(objects)
+    step("deep coadd (complete file)", helpers.deep_coadd_file, tract, patch, "r",
+         f"cosmos_deep_coadd_r_{tract}_{patch}.fits", ra=ra, dec=dec)
+    ccds = helpers.visit_detectors_near(ra, dec, 0.15, "cosmos_visit_detector.parquet")
+    visit, detector = helpers.pick_ccd(ccds, ra, dec, band="r")
+    step("Source (one CCD image)", helpers.source_ccd, visit, detector, "r", f"cosmos_source_{visit}_{detector}.parquet")
     helpers.object_lightcurves(ra, dec, 20, "cosmos_20arcsec_forced.parquet")
     dia_columns = ["diaObjectId", "ra", "dec", "nDiaSources", "g_psfFluxMean", "g_psfFluxSigma",
                    "r_psfFluxMean", "r_psfFluxSigma", "r_psfFluxErrMean", "r_psfFluxNdata", "i_psfFluxMean",
                    "i_psfFluxSigma"]
     helpers.dia_object_cone(ra, dec, 120, dia_columns, "cosmos_2arcmin_diaobject.parquet")
-    helpers.photoz_cone(ra, dec, 120, "cosmos_2arcmin_photoz.parquet")
-    helpers.visit_detectors_near(ra, dec, 0.15, "cosmos_visit_detector.parquet")
+    helpers.dia_sources(ra, dec, 120, 5, "cosmos_2arcmin_diasource_n5.parquet")
+    helpers.dia_lightcurves(ra, dec, 120, 5, "cosmos_2arcmin_dia_forced_n5.parquet")
+    ss_objects = step("SSObject sample", helpers.ss_object_sample, "dp2_ssobject_sample.parquet")
+    if ss_objects is not None:
+        target = int(ss_objects.loc[ss_objects["nObs"].idxmax(), "ssObjectId"])
+        step("SSSource of one asteroid", helpers.ss_sources_of, target, "dp2_sssource_most_observed.parquet")
+    step("mpc_orbits (TAP only)", helpers.rsp_table_sample, "mpc_orbits", "dp2_mpc_orbits_top100.parquet")
+    step("ShearObject", helpers.shear_cone, ra, dec, 120, tract, "cosmos_2arcmin_shear.parquet")
+    step("IsolatedStarStellarMotions", helpers.stellar_motions_cone, ra, dec, 600, tract,
+         "cosmos_10arcmin_stellar_motions.parquet")
+    step("photo-z (HATS only)", helpers.photoz_cone, ra, dec, 120, "cosmos_2arcmin_photoz.parquet")
+    step("visit_summary", helpers.visit_summary_table, visit, "r", f"cosmos_visit_summary_{visit}.fits")
+    step("deep_coadd_input_summary", helpers.deep_coadd_inputs, tract, patch,
+         f"cosmos_deep_coadd_inputs_{tract}_{patch}.parquet")
+    step("CoaddPatches (TAP only)", helpers.rsp_table_sample, "CoaddPatches", "dp2_coaddpatches_top100.parquet")
+    for band in ["g", "r", "i"]:
+        helpers.cosmos_cutout(objects, band)
+    step("visit image cutout (full DP2)", helpers.rsp_image_cutout, "lsst.visit_image", ra, dec, "r", 30,
+         "cosmos_visit_image_r_30as.fits", calib_level=2)
+    step("survey property map: depth", helpers.property_map_region,
+         "deepCoadd_psf_maglim_consolidated_map_weighted_mean", "r", ra, dec, "cosmos_psf_maglim_r.parquet")
+    step("survey property map: exposure time", helpers.property_map_region,
+         "deepCoadd_exposure_time_consolidated_map_sum", "r", ra, dec, "cosmos_exposure_time_r.parquet")
+    step("deblender model", helpers.scarlet_blend_sample, tract, patch, f"cosmos_scarlet_blend_{tract}_{patch}.zip",
+         ra, dec)
+    step("standard passbands", helpers.standard_passbands, "dp2_standard_passbands.parquet")
 
 
 def notebook_01():
@@ -142,13 +190,32 @@ RECIPES = {"00": notebook_00, "01": notebook_01, "02": notebook_02, "03": notebo
 # Files each notebook needs, with approximate sizes in MB (for --list and --force). "D" = DP2 (proprietary), "P" = public.
 MANIFEST = {
     "00": [
-        ("dp2_schema_columns.csv", 0.2, "P", "column descriptions of all DP2 tables (lsst/sdm_schemas on GitHub)"),
+        ("dp2_schema_columns.csv", 0.25, "P", "official column descriptions of all DP2 tables (lsst/sdm_schemas)"),
+        ("dp2_visit_table.parquet", 3.8, "D", "Visit table, all visits"),
+        ("dp2_object_skymap_order6.fits", 0.1, "D", "HATS sky map: Objects per HEALPix pixel"),
         ("cosmos_2arcmin_object.parquet", 0.5, "D", "Object table within 2' of the COSMOS centre, 63 columns"),
-        ("cosmos_deep_coadd_<band>_60as.fits", 3.3, "D", "60\" deep coadd cutouts in g r i (image, mask, variance, PSF)"),
-        ("cosmos_20arcsec_forced.parquet", 0.9, "D", "forced photometry (light curves) of the Objects within 20\""),
-        ("cosmos_2arcmin_diaobject.parquet", 0.02, "D", "DiaObject table within 2'"),
-        ("cosmos_2arcmin_photoz.parquet", 0.5, "D", "photo-z table within 2' (6 methods)"),
+        ("cosmos_deep_coadd_r_<tract>_<patch>.fits", 36.2, "D", "one complete deep_coadd file (all 14 HDUs)"),
         ("cosmos_visit_detector.parquet", 0.1, "D", "VisitDetector rows (CCD images) within 0.15 deg"),
+        ("cosmos_source_<visit>_<detector>.parquet", 2.9, "D", "Source table, one CCD image"),
+        ("cosmos_20arcsec_forced.parquet", 0.9, "D", "ForcedSource light curves of the Objects within 20\""),
+        ("cosmos_2arcmin_diaobject.parquet", 0.02, "D", "DiaObject table within 2'"),
+        ("cosmos_2arcmin_diasource_n5.parquet", 0.2, "D", "DiaSources of DiaObjects with >= 5 detections"),
+        ("cosmos_2arcmin_dia_forced_n5.parquet", 0.8, "D", "ForcedSourceOnDiaObject of the same DiaObjects"),
+        ("dp2_ssobject_sample.parquet", 1.4, "D", "every 50th SSObject row + the most observed asteroid"),
+        ("dp2_sssource_most_observed.parquet", 0.3, "D", "SSSource rows of the most observed asteroid"),
+        ("dp2_mpc_orbits_top100.parquet", 0.05, "D", "mpc_orbits, 100 rows (TAP only: --source rsp)"),
+        ("cosmos_2arcmin_shear.parquet", 0.9, "D", "ShearObject within 2'"),
+        ("cosmos_10arcmin_stellar_motions.parquet", 0.2, "D", "IsolatedStarStellarMotions within 10'"),
+        ("cosmos_2arcmin_photoz.parquet", 0.5, "D", "photo-z table within 2' (6 methods)"),
+        ("cosmos_visit_summary_<visit>.fits", 0.2, "D", "visit_summary: per-CCD table of one visit"),
+        ("cosmos_deep_coadd_inputs_<tract>_<patch>.parquet", 0.03, "D", "deep_coadd_input_summary of one patch"),
+        ("dp2_coaddpatches_top100.parquet", 0.05, "D", "CoaddPatches, 100 rows (TAP only: --source rsp)"),
+        ("cosmos_deep_coadd_<band>_60as.fits", 3.3, "D", "60\" deep coadd cutouts in g r i (image, mask, variance, PSF)"),
+        ("cosmos_visit_image_r_30as.fits", 0.2, "D", "visit image cutout (full DP2, --source rsp only)"),
+        ("cosmos_psf_maglim_r.parquet", 0.3, "D", "survey property map: r-band depth near COSMOS"),
+        ("cosmos_exposure_time_r.parquet", 0.3, "D", "survey property map: r-band exposure time near COSMOS"),
+        ("cosmos_scarlet_blend_<tract>_<patch>.zip", 0.1, "D", "one deblender (scarlet) blend, original zip layout"),
+        ("dp2_standard_passbands.parquet", 0.1, "D", "the six standard passbands"),
     ],
     "01": [
         ("cosmos_12arcmin_object.parquet", 11.5, "D", "Object table within 12' of the COSMOS centre (ugrizy)"),
@@ -220,7 +287,7 @@ def print_list(notebooks):
         for name, size_mb, kind, what in MANIFEST[nb]:
             total += size_mb
             label = "DP2   " if kind == "D" else "public"
-            print(f"  {size_mb:7.2f} MB  {label}  {name:45s} {what}")
+            print(f"  {size_mb:7.2f} MB  {label}  {name:50s} {what}")
     print(f"approximately {total:.0f} MB in total (shared files counted once per notebook)")
     print("DP2 files are proprietary (Rubin data-rights holders only); never put them in a public place.")
 
@@ -231,7 +298,8 @@ def files_of(notebooks, outdir):
     for nb in notebooks:
         for name, _, _, _ in MANIFEST[nb]:
             pattern = name
-            for placeholder in ["<band>", "<diaObjectId>", "<source_id>", "<cluster>"]:
+            for placeholder in ["<band>", "<diaObjectId>", "<source_id>", "<cluster>", "<tract>", "<patch>",
+                                "<visit>", "<detector>"]:
                 pattern = pattern.replace(placeholder, "*")
             found.update(p for p in outdir.iterdir() if fnmatch.fnmatch(p.name, pattern))
     return sorted(found)
@@ -284,6 +352,8 @@ def main():
     total_mb = sum(p.stat().st_size for p in files) / 1e6
     new_mb = sum(p.stat().st_size for p in new) / 1e6
     print(f"\nsummary: {len(new)} new files ({new_mb:.1f} MB); {len(files)} files ({total_mb:.1f} MB) now in {outdir}")
+    if SKIPPED:
+        print(f"not available from --source {args.source} (see DATA.md, 'Access routes'): {', '.join(SKIPPED)}")
     if failed:
         print(f"these notebooks did not finish: {', '.join(failed)}. Run the script again later; "
               "files already downloaded are kept.")

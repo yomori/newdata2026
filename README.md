@@ -1,6 +1,6 @@
 # newdata2026
 
-**55 Jupyter notebooks across six astronomy datasets.** These exercises assume undergraduate
+**56 Jupyter notebooks across six astronomy datasets.** These exercises assume undergraduate
 physics or astronomy and some Python. You can start with any notebook. Run one cell at a time, check the
 plot or number it produces, then change a parameter in **Things to try**.
 
@@ -15,9 +15,18 @@ plot or number it produces, then change a parameter in **Things to try**.
 | Can you see the average signal of faint clusters? | [SPT-3G 08](spt3g_edfs/08_cluster_stack.ipynb) | 37.2 MB |
 | How many galaxies do we gain by going half a magnitude deeper? | [KEDFS 02](kedfs_dr1/02_magnitude_limit.ipynb) | 0.46 MB |
 
-Each folder starts with `00_download_and_data_products.ipynb`. Its README links the notebooks
-and lists runtimes, file sizes and caveats. The notebooks and `download_data.py` use the same
-`helpers.py` to cache files in the folder’s `data/` directory.
+Every folder has the same three entry points:
+
+* `00_download_and_data_products.ipynb`: a short tour of every data product, with one small example of each.
+* `DATA.md`: the data description page, a complete reference for every file, column, flag and access route.
+* `download_data.py`: downloads the data. `--list` shows what it would fetch, `--only 00` gets one example of every product,
+  and running it with no options gets everything the folder's notebooks use.
+
+Data description pages: [Euclid Q1](euclid_q1/DATA.md) · [SPHEREx DR1](spherex_dr1/DATA.md) · [Roman](roman/DATA.md) ·
+[Rubin DP2](rubin_dp2/DATA.md) · [SPT-3G EDF-S](spt3g_edfs/DATA.md) · [KEDFS DR1](kedfs_dr1/DATA.md)
+
+Each folder's README links its notebooks and lists runtimes, file sizes and caveats. The notebooks and `download_data.py`
+use the same `helpers.py` to cache files in the folder’s `data/` directory.
 
 ## The datasets
 
@@ -28,7 +37,7 @@ and lists runtimes, file sizes and caveats. The notebooks and `download_data.py`
 | [`roman/`](roman/README.md) | **Roman Space Telescope commissioning data** (NASA; launched 2026-08-30; commissioning "prompt" products public in MAST since 2026-12-08). There is no numbered data release ("DR1") yet; survey releases are expected no earlier than late 2027. Also the **OpenUniverse2024** Roman/Rubin simulations. | yes, no login (MAST, AWS S3) | 00 status, data levels, ASDF files, downloads · 01 real catalogue and image in COSMOS · 02 simulated photometry vs truth · 03 GalSim PSF and mock images · 04–09 aperture curves, shapes, chance matches, flux units, counting noise and blending |
 | [`rubin_dp2/`](rubin_dp2/README.md) | **Vera C. Rubin Observatory Data Preview 2** (LSSTCam data from April 2025 – January 2026; "Early DP2" with all catalogues and deep coadds since 27 July 2026, full DP2 planned for 15 December 2026). | **no — Rubin data-rights holders only** (Rubin Science Platform account, or NERSC `lsst` group for the DESC copy) | 00 data products, HATS and access routes · 01 star/galaxy separation, stellar locus, depth, Gaia astrometry · 02 DP2 photo-z vs DESI DR1 · 03 difference imaging, transients and RR Lyrae light curves · 04 red sequences of SPT-3G clusters · 05–09 seeing, pixel correlations, weighted fluxes, detections and photo-z agreement |
 | [`spt3g_edfs/`](spt3g_edfs/README.md) | **South Pole Telescope (SPT-3G) observations of Euclid Deep Field South** at 95, 150 and 220 GHz. [Release and data products](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_info.html) | yes, no login (NASA LAMBDA) | 00–04 files, footprint, detections, spectra and cluster radii · 05–09 thumbnails, beams, filter scales, stacking and frequency maps |
-| [`kedfs_dr1/`](kedfs_dr1/README.md) | **KEDFS** near-infrared source catalogue for Euclid Deep Field South in the Ks band. [DR1 paper](https://arxiv.org/abs/2612.00329) | Public catalogue statistics. [Optional local merged catalogue](kedfs_dr1/README.md#using-the-merged-catalogue) | 00 unique sources · 01 clean galaxies · 02 magnitude cuts · 03 completeness · 04 chance matches |
+| [`kedfs_dr1/`](kedfs_dr1/README.md) | **KEDFS** near-infrared source catalogue for Euclid Deep Field South in the Ks band. [DR1 paper](https://arxiv.org/abs/2612.00329) | DR1 not yet in the ESO archive (checked 14 Dec 2026); raw frames public; exercises use the paper's published tables. [Optional local merged catalogue](kedfs_dr1/README.md#using-the-merged-catalogue) | 00 data products and how to get them · 01 clean galaxies · 02 magnitude cuts · 03 completeness · 04 chance matches · 05 unique sources |
 
 **Rubin DP2 is proprietary and this repository is public.** The notebooks in `rubin_dp2/` are therefore committed
 *without outputs*, and their text does not quote DP2 measurements. Executed copies are written to

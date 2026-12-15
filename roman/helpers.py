@@ -62,6 +62,10 @@ def online(timeout=5):
         return False
 
 
+class PermanentError(RuntimeError):
+    """An error that waiting will not fix (e.g. HTTP 401 'not authorised' or 404 'not found')."""
+
+
 def retry(func, *args, n_tries=4, wait=15, what="request", **kwargs):
     """Call func(*args, **kwargs); if it fails, wait and try again.
 
@@ -72,11 +76,15 @@ def retry(func, *args, n_tries=4, wait=15, what="request", **kwargs):
     for attempt in range(1, n_tries + 1):
         try:
             return func(*args, **kwargs)
+        except PermanentError:
+            raise
         except Exception as err:  # noqa: BLE001 (we really want to catch everything here)
-            permanent = isinstance(err, urllib.error.HTTPError) and err.code < 500 and err.code != 429
+            code = getattr(err, "code", None) if isinstance(err, urllib.error.HTTPError) else \
+                getattr(getattr(err, "response", None), "status_code", None)  # urllib or requests
+            permanent = code is not None and code < 500 and code != 429
             print(f"  {what} failed (attempt {attempt}/{n_tries}): {type(err).__name__}: {err}")
             if permanent:
-                raise RuntimeError(f"{what} failed with HTTP {err.code}: {getattr(err, 'url', '')}") from err
+                raise PermanentError(f"{what} failed with HTTP {code}: {getattr(err, 'url', '')}") from err
             if attempt == n_tries:
                 raise RuntimeError(
                     f"{what} still failing after {n_tries} tries. Check your internet connection, or the "
@@ -207,7 +215,9 @@ def roman_public_url(filename):
     program = int(filename[1:6])  # e.g. r0106001001... -> 1060 (also works for r01060_p_...)
     suffix = filename.rsplit("_", 1)[-1].split(".")[0]
     level = {"cal": "L2", "wcs": "L2", "preview": "L2", "thumb": "L2",
-             "coadd": "L3", "cat": "L4", "segm": "L4"}[suffix]
+             "coadd": "L3", "asn": "L3", "cat": "L4", "segm": "L4"}[suffix]
+    if filename[6] == "_" and suffix in ("preview", "thumb"):
+        level = "L3"  # skycell names (r01049_p_...) keep their previews next to the L3 mosaic
     return https_url(ROMAN_BUCKET, f"roman/public/{program}/{level}/{filename}")
 
 
@@ -556,6 +566,402 @@ def query_ps1_dr2(ra=COSMOS_CENTRE[0], dec=COSMOS_CENTRE[1], radius=COSMOS_RADIU
 
 
 # ---------------------------------------------------------------------------
+# Notebook 00: one small example of every product (added 2026-12-14)
+# ---------------------------------------------------------------------------
+MAST_SEARCH = "https://mast.stsci.edu/search"
+NB00_EXPOSURE = "r0106001001001003001_0018"   # the NGC 1316 exposure (all 18 detectors share this prefix)
+# L1 guide-window and FACE files of that exposure (MAST lists them in the WFI02 detector dataset)
+NB00_GW = "r0106001001001003001_9_wfi02_f158_gw.asdf"
+NB00_FACE = "r0106001001001003001_9_f158_face.asdf"
+NB00_SKYCELL = COSMOS_DATASETS["F158"]        # L3/L4 skycell example (shared with notebooks 01 and 07)
+OU_TRUTH_EXPOSURE = ("H158", 13907, 2)        # simulated exposure whose truth list notebook 08 uses
+OU_CATALOGS = ["galaxy", "galaxy_flux", "pointsource", "pointsource_flux", "snana"]
+
+
+def mast_signed_url(filename, mission="roman"):
+    """Temporary (about 5 minutes) S3 address of a Roman file, issued by MAST without login.
+
+    MAST answers a 'retrieve_product' request with a redirect to a presigned S3 URL.
+    This is the only anonymous way into the buckets that hold L1 files and the
+    Coronagraph products (they cannot be listed or read directly).
+    """
+    import requests
+
+    url = f"{MAST_SEARCH}/{mission}/api/v0.1/retrieve_product?product_name={filename}"
+
+    def _get():
+        response = requests.get(url, allow_redirects=False, timeout=60)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            response.raise_for_status()
+            raise RuntimeError(f"MAST did not redirect (HTTP {response.status_code})")
+        return response.headers["Location"]
+
+    return retry(_get, what=f"MAST address request for {filename}")
+
+
+def read_bytes(url, start, stop):
+    """Bytes start..stop-1 of a remote file (an HTTP 'range request')."""
+    import requests
+
+    def _get():
+        response = requests.get(url, headers={"Range": f"bytes={start}-{stop - 1}"}, timeout=120)
+        response.raise_for_status()
+        return response.content
+
+    return retry(_get, what="range request")
+
+
+def download_mast(filename, mission="roman"):
+    """Download (once) a whole file through MAST into data/ (works for every public Roman file)."""
+    import requests
+
+    path = data_path(filename)
+    if have(filename):
+        print(f"already have {filename} ({human_size(os.path.getsize(path))})")
+        return path
+
+    def _get():
+        tmp = path + ".part"
+        with requests.get(mast_signed_url(filename, mission), stream=True, timeout=120) as response:
+            response.raise_for_status()
+            with open(tmp, "wb") as out:
+                for chunk in response.iter_content(1 << 20):
+                    out.write(chunk)
+        os.replace(tmp, path)
+
+    t0 = time.time()
+    retry(_get, what=f"download of {filename}")
+    print(f"downloaded {filename} ({human_size(os.path.getsize(path))}) in {time.time() - t0:.0f} s")
+    return path
+
+
+def _asdf_tree_bytes(url, step=1 << 18):
+    """Read the start of a remote ASDF file until the first binary block: the text tree only."""
+    head = b""
+    while True:
+        head += read_bytes(url, len(head), len(head) + step)
+        pos = head.find(b"\xd3BLK")  # 'magic' bytes that start every binary block
+        if pos >= 0:
+            return head, pos
+        if len(head) > 50 * step:
+            raise RuntimeError("no binary block found in the first 13 MB")
+
+
+def get_asdf_header(filename, url=None):
+    """Save only the text part (metadata tree) of a big ASDF file as data/<name>_header.asdf.
+
+    The tree (a few kB to a few hundred kB) lists every array with its shape and type,
+    so we can study a 500 MB file without downloading it. `url` defaults to the public
+    bucket; L1 files need a MAST-signed address (see get_l1_uncal_sample).
+    """
+    out = filename.replace(".asdf", "_header.asdf")
+    if have(out):
+        print(f"already have {out}")
+        return data_path(out)
+    head, pos = _asdf_tree_bytes(url or roman_public_url(filename))
+    with open(data_path(out), "wb") as f:
+        f.write(head[:pos])
+    print(f"saved {out} ({human_size(pos)}: the metadata tree only)")
+    return data_path(out)
+
+
+def get_l1_uncal_sample(dataset):
+    """Metadata tree + first 512 rows of the first resultant of a Level 1 ramp file.
+
+    The _uncal file (~550 MB) sits in a non-public bucket, so we ask MAST for a temporary
+    address. Its 'data' array (resultants x 4096 x 4096 uint16) is stored in lz4-compressed
+    chunks of 4 MiB; the first chunk holds rows 0-511 of resultant 0 (~4 MB transferred).
+    Returns (header_path, rows_path); rows are saved as a small FITS file.
+    """
+    import struct
+
+    from astropy.io import fits
+
+    header_name = f"{dataset}_uncal_header.asdf"
+    rows_name = f"{dataset}_uncal_first512rows.fits"
+    if have(header_name) and have(rows_name):
+        print(f"already have {header_name} and {rows_name}")
+        return data_path(header_name), data_path(rows_name)
+
+    import asdf
+    import lz4.block
+
+    url = mast_signed_url(f"{dataset}_uncal.asdf")
+    head, pos = _asdf_tree_bytes(url, step=1 << 16)
+    with open(data_path(header_name), "wb") as f:
+        f.write(head[:pos])
+    with asdf.open(data_path(header_name), lazy_load=True) as af:
+        shape = af.tree["roman"]["data"].shape
+        nres = int(af.tree["roman"]["meta"]["exposure"]["nresultants"])
+    header_size = struct.unpack(">H", head[pos + 4:pos + 6])[0]
+    compression, data_size = struct.unpack(">4sQQQ", head[pos + 10:pos + 38])[0::3]
+    if compression[:3] != b"lz4" or data_size != np.prod(shape) * 2:
+        raise RuntimeError("the first block is not the lz4-compressed science ramp")
+    start = pos + 6 + header_size
+    if start + 4 > len(head):
+        head += read_bytes(url, len(head), start + 4)
+    nbytes = struct.unpack(">I", head[start:start + 4])[0]
+    rows = np.frombuffer(lz4.block.decompress(read_bytes(url, start + 4, start + 4 + nbytes)),
+                         dtype="<u2").reshape(-1, shape[2])
+    hdr = fits.Header()
+    hdr["BUNIT"] = ("DN", "raw counts, first resultant")
+    hdr["SRCFILE"] = f"{dataset}_uncal.asdf"
+    hdr["NRESULT"] = (shape[0], "planes in the full data array")
+    hdr["NRESMETA"] = (nres, "meta.exposure.nresultants")
+    hdr["ROWS"] = (f"0-{rows.shape[0] - 1}", "rows of resultant 0 stored here (0-indexed)")
+    fits.PrimaryHDU(rows, header=hdr).writeto(data_path(rows_name), overwrite=True)
+    print(f"saved {header_name} ({human_size(pos)}) and {rows_name} "
+          f"({rows.shape[0]} x {rows.shape[1]} pixels, {human_size(nbytes)} transferred)")
+    return data_path(header_name), data_path(rows_name)
+
+
+def get_asdf_array(filename, array, out_name):
+    """Read ONE array of a remote Roman ASDF file and save it lz4-compressed in data/out_name.
+
+    Each array is a separate compressed block, so arrays that compress well (segmentation
+    labels, context bit masks: ~1 MB) are cheap to read even from 100 MB files.
+    """
+    if have(out_name):
+        print(f"already have {out_name}")
+        return data_path(out_name)
+
+    import asdf
+    import fsspec
+    import roman_datamodels as rdm
+
+    def _read():
+        with fsspec.open(roman_public_url(filename), "rb", block_size=2**20) as f:
+            model = rdm.open(f)  # keep a reference: the arrays are read only while the model is open
+            values = np.array(getattr(model, array))
+            model.close()
+            return values
+
+    t0 = time.time()
+    values = retry(_read, what=f"read of {filename}:{array}")
+    asdf.AsdfFile({"source_file": filename, "array": array, "data": values}).write_to(
+        data_path(out_name), all_array_compression="lz4")
+    print(f"saved {out_name} ({human_size(os.path.getsize(data_path(out_name)))}) in {time.time() - t0:.0f} s")
+    return data_path(out_name)
+
+
+def _mast_cached(filename, query, what):
+    """Run a MAST query once and keep the result as data/filename (ECSV)."""
+    from astropy.table import Table
+
+    if have(filename):
+        print(f"using the saved query result {filename}")
+        return Table.read(data_path(filename))
+    table = Table(retry(query, what=what), masked=False)
+    table.write(data_path(filename), overwrite=True)
+    print(f"MAST query done, result saved as {filename}")
+    return table
+
+
+def mast_exposure_footprints(exposure=NB00_EXPOSURE):
+    """Outlines (s_region) of the 18 detector images of one exposure (MAST, Detector datasets)."""
+    from astroquery.mast import MastMissions
+
+    return _mast_cached(
+        f"mast_footprints_{exposure}.ecsv",
+        lambda: MastMissions(mission="roman").query_criteria(
+            fileSetName=f"{exposure}_wfi*", limit=50,
+            select_cols=["fileSetName", "detector", "optical_element", "ra", "dec", "s_region"]),
+        "MAST footprint query")
+
+
+def mast_skycells_near_ngc1316(program=1060, band="F158", radius_arcmin=20):
+    """Skycell (L3) datasets of `program` in `band` within radius_arcmin of NGC 1316, with outlines."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astroquery.mast import MastMissions
+
+    return _mast_cached(
+        f"mast_query_ngc1316_{program}_skycells_{band}.ecsv",
+        lambda: MastMissions(mission="roman").query_criteria(
+            coordinates=SkyCoord(*NGC1316, unit="deg"), radius=radius_arcmin * u.arcmin,
+            program=program, fileSetName=f"r0{program}_p_*{band.lower()}", limit=1000,
+            select_cols=["fileSetName", "skycell_name", "optical_element", "ra", "dec", "s_region"]),
+        "MAST skycell query")
+
+
+def mast_find_spectral_examples(programs=(1061, 1088), detector="WFI02"):
+    """Level 2 grism and prism (slitless spectroscopy) detector images from recommended programs."""
+    from astroquery.mast import MastMissions
+
+    table = _mast_cached(
+        "mast_query_spectral_L2_examples.ecsv",
+        lambda: MastMissions(mission="roman").query_criteria(
+            program=list(programs), exposure_type="WFI_SPECTRAL", detector=detector, productLevel="2", limit=500,
+            select_cols=["fileSetName", "program", "program_title", "optical_element", "exposure_time",
+                         "visit_start_time", "ra", "dec"]),
+        "MAST spectroscopy query")
+    table.sort("fileSetName")
+    return table
+
+
+def mast_find_cgi_example(target="bet Car"):
+    """Coronagraph (CGI) datasets of `target` that already contain Level 3 files."""
+    from astroquery.mast import MastMissions
+
+    table = _mast_cached(
+        "mast_query_cgi_L3_examples.ecsv",
+        lambda: MastMissions(mission="roman_cgi").query_criteria(
+            target_name=target, productLevel="3", limit=500,
+            select_cols=["fileSetName", "productLevel", "program", "target_name", "optical_element",
+                         "exposure_time", "ftimeutc", "arrtype", "emgain_a"]),
+        "MAST coronagraph query")
+    table.sort("fileSetName")
+    return table
+
+
+def mast_cgi_product_list(dataset):
+    """Files of one Coronagraph dataset (saved in data/)."""
+    from astroquery.mast import MastMissions
+
+    def _query():
+        p = MastMissions(mission="roman_cgi").get_product_list(dataset)
+        return p[["filename", "file_suffix", "size", "access"]]
+
+    return _mast_cached(f"mast_products_{dataset}.ecsv", _query, "MAST product list")
+
+
+def get_ou_exposure_image(band, obsid, sca, kind="simple_model", survey="WAS"):
+    """Download (once) one simulated single-detector exposure (.fits.gz, ~25-40 MB; gzip cannot be cut)."""
+    name = f"Roman_{survey}_{kind}_{band}_{obsid}_{sca}.fits.gz"
+    folder = OU_WAS if survey == "WAS" else OU_WAS.replace("RomanWAS", "RomanTDS")
+    return download(https_url(SIM_BUCKET, f"{folder}/images/{kind}/{band}/{obsid}/{name}"), name)
+
+
+def get_ou_obseq():
+    """Download (once) the table of all simulated WAS pointings (time, exposure time, centre, angle, filter)."""
+    return download(https_url(SIM_BUCKET, f"{OU_WAS}/Roman_WAS_obseq_11_1_23.fits"), "Roman_WAS_obseq_11_1_23.fits")
+
+
+def get_ou_input_catalog(name="pointsource"):
+    """Download (once) one of the small input truth catalogues (pointsource: 2 MB)."""
+    filename = f"{name}_10307.parquet"
+    return download(https_url(SIM_BUCKET, f"{OU_CATS}/{filename}"), filename)
+
+
+def ou_catalog_schemas():
+    """Rows and columns of the five input-catalogue Parquet files, read from their footers only (~kB each).
+
+    Saved as data/ou2024_catalog_schemas.json for offline use.
+    """
+    import json
+
+    filename = "ou2024_catalog_schemas.json"
+    if have(filename):
+        print(f"using the saved schema list {filename}")
+        with open(data_path(filename)) as f:
+            return json.load(f)
+
+    import fsspec
+    import pyarrow.parquet as pq
+
+    def _read(name):
+        with fsspec.open(https_url(SIM_BUCKET, f"{OU_CATS}/{name}_10307.parquet"), "rb", block_size=2**16) as f:
+            pf = pq.ParquetFile(f)
+            return {"rows": pf.metadata.num_rows,
+                    "columns": {field.name: str(field.type) for field in pf.schema_arrow}}
+
+    out = {name: retry(_read, name, what=f"footer read of {name}_10307.parquet") for name in OU_CATALOGS}
+    with open(data_path(filename), "w") as f:
+        json.dump(out, f, indent=1)
+    print(f"saved {filename}")
+    return out
+
+
+# ---- small tools that turn official metadata into readable tables ----------
+def parse_roman_filename(name):
+    """Split a Roman file name into its parts (see DATA.md, 'File names')."""
+    import re
+
+    detector = re.match(r"r(\d{5})(\d{2})(\d{3})(\d{3})(\d{3})(\d{3})_(\d{4})_wfi(\d{2})_([a-z0-9]+)_(\w+?)\.(\w+)$", name)
+    guide = re.match(r"r(\d{5})(\d{2})(\d{3})(\d{3})(\d{3})(\d{3})_(\d)_(?:wfi(\d{2})_)?([a-z0-9]+)_(gw|face)\.asdf$", name)
+    skycell = re.match(r"r(\d{5})_([a-z0-9-]+)_(\w+?)_((\d{1,3})([pm])(\d{1,2})x(\d+)y(\d+))_([a-z0-9]+)_(\w+?)\.(\w+)$", name)
+    cgi = re.match(r"cgi_(\d{5})(\d{2})(\d{3})(\d{3})(\d{3})(\d{3})_(\d{8}t\d{7})_(\w+?)_?\.fits$", name)
+    if detector:
+        g = detector.groups()
+        return dict(kind="detector (L1/L2/L4)", program=g[0], execution_plan=g[1], pass_=g[2], segment=g[3],
+                    observation=g[4], visit=g[5], exposure=g[6], detector=f"WFI{g[7]}", optical_element=g[8],
+                    suffix=g[9], extension=g[10])
+    if guide:
+        g = guide.groups()
+        return dict(kind="guide window / FACE (L1)", program=g[0], execution_plan=g[1], pass_=g[2], segment=g[3],
+                    observation=g[4], visit=g[5], acquisition=g[6], detector=f"WFI{g[7]}" if g[7] else "all",
+                    optical_element=g[8], suffix=g[9], extension="asdf")
+    if skycell:
+        g = skycell.groups()
+        sign = "+" if g[5] == "p" else "-"
+        return dict(kind="skycell (L3/L4)", program=g[0], prompt_or_release=g[1], subset=g[2], skycell=g[3],
+                    projection_centre=f"RA {g[4]} deg, Dec {sign}{g[6]} deg", skycell_xy=(int(g[7]), int(g[8])),
+                    optical_element=g[9], suffix=g[10], extension=g[11])
+    if cgi:
+        g = cgi.groups()
+        return dict(kind="coronagraph (CGI)", program=g[0], execution_plan=g[1], pass_=g[2], segment=g[3],
+                    observation=g[4], visit=g[5], readout_time_utc=g[6], level=g[7].upper(), extension="fits")
+    raise ValueError(f"not a Roman file name pattern known here: {name}")
+
+
+def dq_flags():
+    """Table of the pixel data-quality bits, with the one-line meanings written in roman_datamodels.dqflags."""
+    import ast
+    import inspect
+
+    import pandas as pd
+    import roman_datamodels.dqflags as dqflags
+
+    tree = ast.parse(inspect.getsource(dqflags))
+    meaning = {}
+    for cls in (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "pixel"):
+        body = cls.body
+        for i, node in enumerate(body[:-1]):
+            nxt = body[i + 1]
+            if isinstance(node, ast.Assign) and isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant):
+                meaning[node.targets[0].id] = nxt.value.value.strip()
+    rows = [(f.name, int(f.value), f.bit_number, meaning.get(f.name, "")) for f in dqflags.pixel if f.value]
+    return pd.DataFrame(rows, columns=["name", "value", "bit", "meaning"]).set_index("name")
+
+
+def array_table(node):
+    """Arrays inside a Roman datamodel (or ASDF tree): shape, type and the title/unit from the official schema.
+
+    Only the metadata are used, so nothing is downloaded.
+    """
+    import asdf.schema
+    import pandas as pd
+
+    tag = getattr(node, "tag", None) or getattr(getattr(node, "_instance", None), "_tag", None) or ""
+    props = {}
+    if tag:
+        try:
+            props = asdf.schema.load_schema(tag.replace("/tags/", "/schemas/"))["properties"]
+        except Exception:  # noqa: BLE001 - schema not available: show shapes only
+            props = {}
+    rows = []
+    for key in node.keys():
+        value = node[key]
+        if hasattr(value, "shape") and hasattr(value, "dtype"):
+            info = props.get(key, {})
+            unit = info.get("unit", "")
+            rows.append((key, str(tuple(value.shape)), str(value.dtype),
+                         ", ".join(unit) if isinstance(unit, list) else unit, info.get("title", "")))
+    return pd.DataFrame(rows, columns=["array", "shape", "dtype", "unit (schema)", "title (schema)"]).set_index("array")
+
+
+def catalog_columns(path, columns=None):
+    """Unit and description of catalogue columns, read from the Parquet file's own metadata."""
+    import pandas as pd
+    from astropy.table import Table
+
+    t = Table.read(path, format="parquet")
+    names = columns or t.colnames
+    return pd.DataFrame({"unit": [str(t[c].unit or "") for c in names],
+                         "description": [t[c].description or "" for c in names]}, index=names)
+
+
+# ---------------------------------------------------------------------------
 # What each notebook needs (used by download_data.py)
 # ---------------------------------------------------------------------------
 NB00_COADD = ("H158", 17, 17)          # band, row, col of the simulated block shown in notebook 00
@@ -564,20 +970,58 @@ NB02_BLOCK = (17, 17)                  # row, col
 
 
 def fetch_notebook00(full_l2_file=True):
-    """All files notebook 00 reads. With full_l2_file=False the 215 MB L2 image is not downloaded
-    (the notebook then streams the parts it needs from the cloud)."""
+    """All files notebook 00 reads: one small example of every product (see DATA.md).
+
+    With full_l2_file=False the 215 MB L2 image is not downloaded (the notebook then
+    streams the two arrays it needs, about 70 MB, from the cloud).
+    """
     paths = []
+    # real Roman data: queries
     results = mast_find_ngc1316_images()
     paths.append(data_path("mast_query_ngc1316_1060_F158_L2.ecsv"))
     dataset = results["fileSetName"][0]
     mast_product_list(dataset)
     paths.append(data_path(f"mast_products_{dataset}.ecsv"))
-    paths.append(get_roman_file(f"{dataset}_cat.parquet"))
+    mast_exposure_footprints()
+    mast_skycells_near_ngc1316()
+    # L1: ramp (tree + first rows), guide window, FACE
+    paths.extend(get_l1_uncal_sample(dataset))
+    paths.append(download_mast(NB00_GW))
+    paths.append(download_mast(NB00_FACE))
+    # L2: calibrated image (optional full file), its WCS file and thumbnail
     if full_l2_file:
         paths.append(get_roman_file(f"{dataset}_cal.asdf"))
+    paths.append(get_roman_file(f"{dataset}_wcs.asdf"))
+    paths.append(get_roman_file(f"{dataset}_thumb.png"))
+    # L4 detector products: catalogue and segmentation labels
+    paths.append(get_roman_file(f"{dataset}_cat.parquet"))
+    paths.append(get_asdf_array(f"{dataset}_segm.asdf", "data", f"{dataset}_segm_labels.asdf"))
+    # L3 skycell products and their L4 catalogue (shared with notebooks 01 and 07)
+    paths.append(get_roman_l3_cutout(NB00_SKYCELL))
+    paths.append(get_asdf_header(f"{NB00_SKYCELL}_coadd.asdf"))
+    paths.append(get_asdf_array(f"{NB00_SKYCELL}_coadd.asdf", "context", f"{NB00_SKYCELL}_coadd_context.asdf"))
+    paths.append(get_roman_file(f"{NB00_SKYCELL}_asn.json"))
+    paths.append(get_roman_file(f"{NB00_SKYCELL}_cat.parquet"))
+    # spectroscopy (grism, prism) and the Coronagraph
+    spectra = mast_find_spectral_examples()
+    for element in ("GRISM", "PRISM"):
+        name = spectra["fileSetName"][spectra["optical_element"] == element][0]
+        paths.append(get_roman_file(f"{name}_thumb.png"))
+    grism = spectra["fileSetName"][spectra["optical_element"] == "GRISM"][0]
+    paths.append(get_asdf_header(f"{grism}_cal.asdf"))
+    cgi = mast_find_cgi_example()["fileSetName"][0]
+    files = mast_cgi_product_list(cgi)
+    # (the L3 files are listed as PUBLIC but MAST answers HTTP 401 without login, so we take L2b)
+    paths.append(download_mast(files["filename"][files["file_suffix"] == "_l2b"][0], mission="roman_cgi"))
+    # OpenUniverse2024 simulation
     coadd = get_ou_coadd_block(*NB00_COADD)
     paths.append(coadd)
     ou_truth_for_block(coadd)
+    paths.append(get_ou_exposure_image(*OU_TRUTH_EXPOSURE))
+    paths.append(get_ou_truth_file(*OU_TRUTH_EXPOSURE))
+    paths.append(get_ou_obseq())
+    paths.append(get_ou_input_catalog("pointsource"))
+    ou_catalog_schemas()
     return paths
 
 

@@ -4,11 +4,13 @@ How does a cluster look at millimetre wavelengths? The SPT-3G camera on the Sout
 this field at 95, 150 and 220 GHz. Start with the two catalogues or go straight to notebook 08 to stack
 cluster images. All files are public and available from [NASA LAMBDA](https://lambda.gsfc.nasa.gov/product/spt/spt3g_euclid_deep_field_south_get.html).
 
+Data description page: [DATA.md](DATA.md)
+
 ## Notebooks
 
 | Notebook | What you do | Cached runtime | Download |
 |---|---|---|---|
-| [00_download_and_data_products](00_download_and_data_products.ipynb) | Open the compact source and cluster catalogues, inspect the survey mask and plot detections on the sky. Learn which columns describe brightness and detection significance. | ~5–10 s | 0.30 MB |
+| [00_download_and_data_products](00_download_and_data_products.ipynb) | Take a short tour of every product in the release, from maps and masks to the two catalogues. Read headers and strips of large files without downloading them whole. | ~20 s | 68 MB |
 | [01_euclid_footprint](01_euclid_footprint.ipynb) | Measure the sky area selected by the survey mask. Convert catalogue coordinates to pixel positions and check which sources and clusters fall inside. | ~5–10 s | 0.30 MB |
 | [02_detection_thresholds](02_detection_thresholds.ipynb) | Apply a signal-to-noise threshold at 95, 150 and 220 GHz. Compare the number of distinct sources that pass in one, two or all three bands. | ~5–10 s | 0.12 MB |
 | [03_spectral_indices](03_spectral_indices.ipynb) | Calculate how quickly flux density changes between 150 and 220 GHz. Compare the slopes you measure with the catalogue’s indicator of dust emission. | ~5–10 s | 0.12 MB |
@@ -20,7 +22,7 @@ cluster images. All files are public and available from [NASA LAMBDA](https://la
 | [09_cluster_frequency_maps](09_cluster_frequency_maps.ipynb) | Measure the mean temperature within one arcminute of a cluster at three frequencies. Look for a change in the strength of the cold spot near 220 GHz. | ~5–10 s | 111.4 MB |
 
 Cached times include kernel startup on NERSC. The first run adds download time. The ten notebooks
-share about **171 MB** of files in `data/`. Notebooks 00–04 together need only about 0.3 MB.
+share about **193 MB** of files in `data/` (about 218 MB to download). Notebooks 01–04 together need only about 0.3 MB.
 
 ## Run one example
 
@@ -28,7 +30,8 @@ Open a notebook in this directory with the `newdata2026` kernel and run from the
 Each example fetches its own files. For other machines, see the [environment instructions](../README.md#getting-started).
 This set uses NumPy, Astropy, Matplotlib and Requests.
 
-To download ahead of time, run these commands from `spt3g_edfs/` as needed.
+To download ahead of time, run these commands from `spt3g_edfs/` as needed. `--only 00` fetches one
+example of every product described on the data description page, [DATA.md](DATA.md).
 
 ```bash
 python download_data.py --list          # files and sizes, counting shared files once
@@ -53,7 +56,8 @@ python download_data.py                 # everything used in 00–09
   the field maps. Look for their separate thumbnails using `thumb`. A cluster selected on the same maps
   can have a noise-biased stacked signal.
 * **Beam curves** describe angular smoothing. The archive also provides map transfer functions,
-  apodization masks and noise products for more detailed analyses.
+  apodization masks and noise products for more detailed analyses. [DATA.md](DATA.md) describes
+  every file, column and known issue.
 
 For the methods and data citation, see [Archipley et al. and the corrigendum](https://arxiv.org/abs/2506.00298),
 the [SPT release page](https://pole.uchicago.edu/public/data/edfs25/) and

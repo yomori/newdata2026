@@ -704,3 +704,779 @@ def halpha_example():
     top = top_halpha_emitters(lines, spe, cone)
     files = spectrum_files(top["object_id"], "edff_halpha_top")
     return top[0], get_spectrum(top[0]["object_id"], files)
+
+
+# ===========================================================================
+# Data-product tour (notebook 00): one small example of every Q1 product.
+# These functions were added for the detailed tour; the functions above are
+# unchanged, so notebooks 01-09 behave exactly as before.
+# ===========================================================================
+
+S3_HTTPS_URL = f"https://{S3_BUCKET}.s3.amazonaws.com/"    # the public bucket over plain https
+IBE_DATA_URL = IRSA_HOST + "/ibe/data/euclid/"              # the same files on IRSA's web server
+Q1_S3_MOC_KEY = "q1/MOC/euclid_q1.moc.fits"                 # MOC file published in the bucket
+HATS_PREFIX = "contributed/q1/merged_objects/hats"          # IRSA's merged MER+PHZ+SPE catalogue
+
+
+def _s3():
+    import s3fs
+    return s3fs.S3FileSystem(anon=True)
+
+
+def url_to_key(url):
+    """Path inside the bucket (e.g. 'q1/MER/...') of an IRSA file URL ('.../ibe/data/euclid/q1/MER/...')."""
+    return str(url).split("/ibe/data/euclid/", 1)[1]
+
+
+def local_name(name):
+    """File name safe on every operating system (some Euclid file names contain ':', which Windows forbids)."""
+    return str(name).split("/")[-1].replace(":", "")
+
+
+def _primary_header(remote):
+    """Primary header of an open remote FITS file, reading only its first bytes.
+
+    (fits.getheader would scan every HDU of a multi-extension file, i.e. tens of MB over the network.)
+    """
+    with fits.open(remote, lazy_load_hdus=True) as hdul:
+        return hdul[0].header.copy()
+
+
+def _transferred(remote):
+    """Bytes requested from the server so far by an fsspec/s3fs file object (0 if unknown)."""
+    cache = getattr(remote, "cache", None)
+    return int(getattr(cache, "total_requested_bytes", 0) or 0)
+
+
+# --- coverage, tiles and archive metadata -----------------------------------
+
+def get_q1_moc_official():
+    """The MOC published in the S3 bucket (q1/MOC/euclid_q1.moc.fits), saved as data/euclid_q1.moc.fits."""
+    return download(S3_HTTPS_URL + Q1_S3_MOC_KEY, data_path("euclid_q1.moc.fits"))
+
+
+def s3_tree(prefixes, filename):
+    """Recursive listing (file names and sizes) of several bucket folders, saved in data/<filename>.
+
+    prefixes: folders inside the bucket, e.g. ['q1/MER_SEG/102044185', 'q1/VMPZ/VMPZ_HEALPIX_DEPTH_MAP/102044185'].
+    """
+    def make():
+        s3 = _s3()
+        rows = []
+        for prefix in prefixes:
+            found = retry(s3.find, f"{S3_BUCKET}/{prefix}", detail=True, what="S3 listing")
+            for key, entry in found.items():
+                rows.append((prefix, key.split(f"{S3_BUCKET}/", 1)[1], int(entry.get("size", 0) or 0)))
+        return Table(rows=rows, names=("prefix", "key", "size_bytes"),
+                     dtype=(str, str, np.int64))
+    return cached_table(filename, make)
+
+
+def q1_tiles():
+    """One row per Q1 MER tile (tile centre and size) from IRSA's ObsCore table, data/euclid_q1_tiles.ecsv."""
+    adql = ("SELECT obs_id, s_ra, s_dec, s_fov FROM ivoa.obscore "
+            f"WHERE obs_collection = '{MER_COLLECTION}' AND energy_bandpassname = 'VIS' ORDER BY obs_id")
+    return cached_tap("euclid_q1_tiles.ecsv", adql)
+
+
+def irsa_euclid_tables():
+    """Live list of the Euclid tables in IRSA's TAP service (Q1 and DR1), data/irsa_tap_euclid_tables.ecsv."""
+    adql = ("SELECT schema_name, table_name, description FROM TAP_SCHEMA.tables "
+            "WHERE table_name LIKE '%euclid%' ORDER BY table_name")
+    return cached_tap("irsa_tap_euclid_tables.ecsv", adql)
+
+
+def irsa_q1_columns():
+    """Name, type, unit and description of every column of every Q1 table at IRSA, data/euclid_q1_tap_columns.ecsv."""
+    adql = ("SELECT table_name, column_name, datatype, arraysize, unit, ucd, description FROM TAP_SCHEMA.columns "
+            "WHERE table_name LIKE 'euclid_q1%' OR table_name LIKE 'euclid.%q1'")
+    return cached_tap("euclid_q1_tap_columns.ecsv", adql)
+
+
+def irsa_euclid_collections():
+    """Euclid image (SIA) and spectrum (SSA) collections at IRSA, data/irsa_euclid_collections.ecsv."""
+    def make():
+        from astroquery.ipac.irsa import Irsa
+        rows = []
+        for service in ("SIA", "SSA"):
+            found = retry(Irsa.list_collections, servicetype=service, filter="euclid",
+                          what=f"IRSA {service} collection list")
+            rows += [(service, str(name)) for name in found["collection"]]
+        return Table(rows=rows, names=("service", "collection"))
+    return cached_table("irsa_euclid_collections.ecsv", make)
+
+
+def esa_q1_tables():
+    """Tables of the schema 'q1' in the ESA Euclid archive, data/esa_archive_q1_tables.ecsv (None if ESA does not answer)."""
+    import re
+
+    def make():
+        from astroquery.esa.euclid import Euclid
+        table = Euclid.launch_job("SELECT table_name, description FROM tap_schema.tables "
+                                  "WHERE schema_name = 'q1' ORDER BY table_name").get_results()
+        table["description"] = [re.sub(r"<[^>]+>", "", str(text)).strip() for text in table["description"]]
+        return table
+    try:
+        return cached_table("esa_archive_q1_tables.ecsv", lambda: retry(make, tries=2, what="ESA table list"))
+    except Exception as err:   # optional service
+        print("the ESA archive did not answer right now:", err)
+        return None
+
+
+def esa_query_fits(adql, filename):
+    """Run an ADQL query on the ESA Euclid archive once and keep the result as data/<filename> (FITS).
+
+    FITS is used because some ESA columns are arrays (for example the 601-value photo-z PDF),
+    which a text table cannot hold. Returns None if the ESA service does not answer.
+    """
+    path = data_path(filename)
+    if path.exists():
+        return Table.read(path)
+
+    def make():
+        from astroquery.esa.euclid import Euclid
+        job = Euclid.launch_job(adql)
+        if job is None:                              # astroquery prints the server's error and returns None
+            raise RuntimeError("the ESA archive rejected or could not run the query")
+        return job.get_results()
+    try:
+        table = retry(make, tries=2, what="ESA archive query")
+    except Exception as err:   # optional service
+        print("the ESA archive query did not work right now:", err)
+        return None
+    table.meta = {}
+    for name in table.colnames:                      # array columns arrive as Python objects
+        if table[name].dtype == object:
+            values = list(table[name])
+            lengths = {len(v) if hasattr(v, "__len__") and not isinstance(v, str) else -1 for v in values}
+            if len(lengths) == 1 and -1 not in lengths:
+                table[name] = np.array([np.asarray(v, dtype=float) for v in values])
+            else:
+                table[name] = [str(v) for v in values]
+    for column in table.itercols():                  # ESA marks unitless columns with the unit 'NA'
+        if column.unit is not None and str(column.unit) in ("NA", "na", ""):
+            column.unit = None
+    tmp = path.with_name("tmp_" + path.name)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # FITS cannot store some unit strings; values are unaffected
+        table.write(tmp, format="fits", overwrite=True)
+    tmp.rename(path)
+    print(f"saved {filename} ({len(table)} rows)")
+    return Table.read(path)
+
+
+def table_rows(table_name, object_ids, filename, extra_where=""):
+    """All columns of an IRSA Q1 table for a list of object IDs, saved in data/<filename>."""
+    return rows_for_objects(table_name, ["*"], object_ids, filename, extra_where)
+
+
+def spe_line_list():
+    """The reference list of spectral lines used by the SPE pipeline, data/euclid_q1_spe_line_list.ecsv."""
+    # the IRSA table repeats the list once per tile, so ask for the distinct lines only
+    return cached_tap("euclid_q1_spe_line_list.ecsv",
+                      "SELECT DISTINCT spe_line_id, spe_line_wl, spe_line_name, spe_line_type "
+                      "FROM euclid_q1_spectro_model_catalog_spe_lines_catalog ORDER BY spe_line_wl")
+
+
+# --- reading the structure of big files without downloading them -------------
+
+def remote_structure(key, filename, keep_headers=12, stop=None):
+    """List every HDU of a FITS file in the bucket, reading only header bytes.
+
+    key          : path inside the bucket, e.g. 'q1/MER/102044185/VIS/EUC_MER_...fits'
+    keep_headers : keep the full header text of the first `keep_headers` HDUs (all others: name, type, shape)
+    stop         : read at most this many HDUs (None = all)
+    Saved as data/<filename> (JSON) with the file size, the bytes transferred and one entry per HDU.
+    """
+    def make():
+        with _s3().open(f"{S3_BUCKET}/{key}", "rb", block_size=2**16) as remote:
+            hdus = []
+            with fits.open(remote, lazy_load_hdus=True) as hdul:
+                for i, hdu in enumerate(hdul):
+                    h = hdu.header
+                    naxis = int(h.get("NAXIS", 0) or 0)
+                    entry = {"index": i, "name": hdu.name, "type": type(hdu).__name__,
+                             "shape": [int(h.get(f"NAXIS{k}")) for k in range(naxis, 0, -1)],
+                             "bitpix": int(h.get("BITPIX", 0)), "ncards": len(h)}
+                    if i < keep_headers:
+                        entry["header"] = h.tostring(sep="\n", padding=False)
+                    hdus.append(entry)
+                    if stop is not None and len(hdus) >= stop:
+                        break
+                sent = _transferred(remote)              # count before the file is closed
+            result = {"key": key, "file_bytes": int(remote.size), "transferred_bytes": sent,
+                      "complete": stop is None or len(hdus) < stop, "hdus": hdus}
+        return result
+    return cached_json(filename, lambda: retry(make, what=f"reading the headers of {key.split('/')[-1]}"))
+
+
+def hdu_table(info):
+    """A pandas table (one row per HDU) from remote_structure() output or from a local FITS file path."""
+    import pandas as pd
+    if isinstance(info, (str, Path)):                  # a local file: list its HDUs the same way
+        rows = []
+        with fits.open(info) as hdul:
+            for i, hdu in enumerate(hdul):
+                is_table = isinstance(hdu, fits.BinTableHDU)
+                shape = (len(hdu.data),) if is_table else (hdu.shape if hdu.header.get("NAXIS", 0) else ())
+                rows.append({"index": i, "name": hdu.name, "type": type(hdu).__name__,
+                             "shape": " x ".join(str(n) for n in shape) or "-",
+                             "dtype": "table" if is_table else (str(hdu.data.dtype) if shape else "-"),
+                             "ncards": len(hdu.header)})
+        return pd.DataFrame(rows)
+    bitpix_dtype = {8: "uint8", 16: "int16", 32: "int32", 64: "int64", -32: "float32", -64: "float64"}
+    rows = []
+    for hdu in info["hdus"]:
+        is_table = hdu["type"] == "BinTableHDU"
+        shape = hdu["shape"]
+        if is_table and shape:
+            shape_text = f"{shape[0]} rows x {shape[1]} bytes"
+        else:
+            shape_text = " x ".join(str(s) for s in shape) or "-"
+        rows.append({"index": hdu["index"], "name": hdu["name"], "type": hdu["type"], "shape": shape_text,
+                     "dtype": "table" if is_table else (bitpix_dtype.get(hdu["bitpix"], "?") if shape else "-"),
+                     "ncards": hdu["ncards"]})
+    return pd.DataFrame(rows)
+
+
+def header_of(info, index):
+    """The astropy Header of HDU number `index` from remote_structure() output."""
+    return fits.Header.fromstring(info["hdus"][index]["header"], sep="\n")
+
+
+def header_table(header, keys=None):
+    """Keyword, value and the file's own comment for some (or all) header keywords, as a pandas table."""
+    import pandas as pd
+    keys = keys or [k for k in header.keys() if k not in ("COMMENT", "HISTORY", "")]
+    rows = [{"keyword": k, "value": header.get(k), "comment (from the file)": header.comments[k]}
+            for k in keys if k in header]
+    return pd.DataFrame(rows)
+
+
+# --- grouping catalogue columns by meaning ------------------------------------
+
+_BANDS = (["nir_stack", "vis", "y", "j", "h"]
+          + [f"{b}_ext_{s}" for s in ("decam", "lsst", "megacam", "jpcam", "panstarrs", "hsc") for b in "ugriz"])
+_BAND_FAMILIES = ("flux_", "fluxerr_", "flag_", "avg_trans_wave_", "sersic_fract_", "sersic_sersic_")
+
+
+def column_pattern(name):
+    """Turn a column name into a pattern with <band>, <n> and <wl> placeholders, so families collapse to one line."""
+    import re
+    name = str(name)
+    if re.fullmatch(r"(flux|fluxerr)_\d{4,5}_\d{4,5}", name):
+        return re.sub(r"\d{4,5}_\d{4,5}", "<wl1>_<wl2>", name)
+    pattern = name
+    if pattern.startswith(_BAND_FAMILIES):
+        bands = sorted(_BANDS, key=len, reverse=True)
+        pattern = re.sub(r"(?<=_)(" + "|".join(bands) + r")(?=_|$)", "<band>", pattern)
+        pattern = re.sub(r"<band>_to_<band>", "vis_to_<band>", pattern)
+        pattern = re.sub(r"_[1-4]fwhm_", "_<n>fwhm_", pattern)
+    pattern = re.sub(r"^(vis|nir)_det$", "<vis|nir>_det", pattern)
+    return pattern
+
+
+def column_groups(columns, table_name):
+    """Collapse the columns of one table into families (pattern, count, unit, description, members).
+
+    `columns` is the table from irsa_q1_columns(). Every column appears in exactly one family.
+    """
+    import pandas as pd
+    sub = columns[columns["table_name"] == table_name]
+    families = {}
+    for row in sub:
+        pattern = column_pattern(row["column_name"])
+        fam = families.setdefault(pattern, {"pattern": pattern, "n": 0, "unit": set(), "description": "",
+                                            "members": []})
+        fam["n"] += 1
+        unit = str(row["unit"] or "").strip()
+        if unit and unit != "--":
+            fam["unit"].add(unit)
+        text = str(row["description"] or "").strip()
+        if text and text != "--" and not fam["description"]:
+            fam["description"] = text
+        fam["members"].append(str(row["column_name"]))
+    out = []
+    for fam in families.values():
+        if fam["n"] == 1:                                  # a family of one: show the real name
+            fam["pattern"] = fam["members"][0]
+        fam["unit"] = ", ".join(sorted(fam["unit"]))
+        fam["example"] = fam["members"][0]
+        out.append(fam)
+    return pd.DataFrame(out)[["pattern", "n", "unit", "description", "example", "members"]]
+
+
+# --- bit flags -------------------------------------------------------------------
+
+# VIS pixel flags (VIS flag document in the Q1 DPDD, VIS_Flags.pdf, 2024-04-10).
+VIS_FLAG_BITS = {
+    0: ("INVALID", "do not use (any odd flag value means invalid)"), 1: ("HOT", "hot pixel"),
+    2: ("COLD", "cold pixel"), 3: ("SAT", "saturated"), 4: ("COSMIC", "cosmic ray"),
+    5: ("GHOST", "optical ghost"), 6: ("QUADEDGE", "near a quadrant edge"),
+    7: ("BAD_COLUMN", "bad column"), 8: ("BAD_CLUSTER", "next to hot/cold pixels"),
+    9: ("CR_REGION", "region with too many cosmic rays"), 12: ("OVRCOL", "next to a saturated pixel in the column"),
+    15: ("CHARINJ", "charge-injection line"), 17: ("SATXTALKGHOST", "crosstalk from a saturated pixel"),
+    18: ("STARSIGNAL", "light from a Gaia star"), 21: ("ADCMAX", "raw value at the ADC maximum"),
+    22: ("NO_DATA", "no data"), 23: ("STITCHBLOCK", "detector stitch-block boundary"),
+    24: ("OBJECTS", "an object was detected here"),
+}
+
+# NISP pixel flags (Q1 DPDD, NIR calibrated frame card, figure 'NIR Data Quality Bit value').
+NIR_DQ_BITS = {
+    0: ("INVALID", "do not use"), 1: ("OBMASK", "on-board flag"), 2: ("DISCONNECTED", "disconnected pixel"),
+    3: ("ZEROQE", "zero quantum efficiency"), 4: ("BADBASE", "high or low baseline"), 5: ("LOWQE", "low QE"),
+    6: ("SUPERQE", "QE > 110%"), 7: ("HOT", "hot pixel"), 8: ("RTN", "random telegraph noise"),
+    9: ("SNOWBALL", "energetic charge deposit"), 10: ("SATUR", "saturated"),
+    11: ("NLINEAR", "outside the linearity limits"), 12: ("NLMODFAIL", "non-linearity model failed"),
+    13: ("PERSIST", "persistence"), 14: ("PERMODFAIL", "persistence model failed"),
+    15: ("DARKNODET", "dark current not detected"), 16: ("COSMIC", "cosmic ray"),
+    17: ("FLATLH", "flat too low or high"), 18: ("GHOST", "ghost"), 19: ("SCATTER", "scattered light"),
+    20: ("MOVING", "moving object"), 21: ("TRANS", "transient"), 22: ("CROSSTALK", "crosstalk"),
+    23: ("FLOWER", "'flower' pixel in the master flat"), 24: ("VIGNET", "vignetting"),
+}
+
+# MER catalogue: DET_QUALITY_FLAG (MER photometry cookbook). FLAG_<band> uses only bits 0-3.
+DET_QUALITY_BITS = {
+    0: ("NEIGHBOURS_OR_BAD_PIXELS", "contaminated by close neighbours or has bad pixels"),
+    1: ("BLENDED", "blended with another source"), 2: ("SATURATED", "saturated"),
+    3: ("BORDER", "close to a border"), 7: ("VIS_BRIGHT_STAR_MASK", "inside the VIS bright-star mask"),
+    8: ("NIR_BRIGHT_STAR_MASK", "inside the NIR bright-star mask"),
+    9: ("EXTENDED_OBJECT_AREA", "inside an extended-object area"),
+    10: ("DEBLENDING_SKIPPED", "skipped by the deblending (too large)"),
+}
+
+# PHZ_CLASSIFICATION (PHZ data product card): values are sums of these.
+PHZ_CLASS_BITS = {0: ("STAR", "accepted as a star"), 1: ("GALAXY", "accepted as a galaxy"),
+                  2: ("QSO", "accepted as a quasar"), 3: ("GLOBULAR_CLUSTER", "accepted as a globular cluster")}
+
+# SPE_ERROR_FLAG (SPE data product card).
+SPE_ERROR_BITS = {
+    0: ("CONTEXT", "error in the context stage"), 1: ("CLASSIFICATION", "error in the classification stage"),
+    2: ("UNREADABLE", "could not read the SIR spectrum"), 3: ("EMPTY", "empty spectrum"),
+    4: ("NAN", "NaN values in the spectrum"), 5: ("SIZE_MISMATCH", "arrays of different size after filtering"),
+    6: ("SHORT", "spectrum too short"),
+}
+
+
+def bits_present(values, bit_table, per="pixels"):
+    """Which bits occur in an array of flag values, with their names and the fraction of entries that have them."""
+    import pandas as pd
+    values = np.asarray(values).astype(np.int64).ravel()
+    rows = []
+    for bit in range(63):
+        frac = float(np.mean((values >> bit) & 1)) if values.size else 0.0
+        if frac == 0:
+            continue
+        name, meaning = bit_table.get(bit, ("(not documented)", ""))
+        rows.append({"bit": bit, "value": 1 << bit, "name": name, "meaning": meaning,
+                     f"fraction of {per}": round(frac, 4)})
+    return pd.DataFrame(rows)
+
+
+def bit_names(value, bit_table):
+    """Names of the bits set in one integer flag value, e.g. 3 -> ['STAR', 'GALAXY']."""
+    value = int(value)
+    return [bit_table.get(b, (f"bit{b}", ""))[0] for b in range(63) if (value >> b) & 1]
+
+
+def decode_line_quality(code):
+    """Explain an SPE line-measurement quality code (3 digits: method, quality, grism), from the SPE product card."""
+    method = {"1": "direct integration", "2": "Gaussian fit", "3": "H-alpha fit for QSOs", "-": "outside z range"}
+    quality = {"0": "not measured", "1": "good", "2": "low S/N (<2)", "3": "EW > 0 (set to 0)",
+               "5": "acceptable (<15% pixels missing)", "8": "unreliable or wrong", "9": "outside range"}
+    grism = {"1": "blue", "2": "red", "3": "blue+red", "6": "blue (best)", "7": "red (best)", "8": "blue+red (best)"}
+    text = str(int(code)) if str(code).lstrip("-").isdigit() and int(code) >= 0 else str(code)
+    if len(text) != 3:
+        return f"{code}: (not a 3-digit code)"
+    return f"{code}: {method.get(text[0], '?')}, {quality.get(text[1], '?')}, {grism.get(text[2], '?')} grism"
+
+
+# --- MER auxiliary files ------------------------------------------------------
+
+def mer_aux_cutout(coord, band, size, label, images, product="BGMOD"):
+    """Cutout of an auxiliary MER file of one band (product='BGMOD': the background model that was subtracted).
+
+    Saved as data/<label>_<band>_<product lowercase>_<size>as.fits.gz.
+    """
+    path = data_path(f"{label}_{band}_{product.lower()}_{size.to_value(u.arcsec):.0f}as.fits.gz")
+    if path.exists():
+        return path
+    rows, tile_id = closest_tile(images, coord)
+    keep = np.array([(str(b) == band) and (f"_{product}-" in str(url))
+                     for b, url in zip(rows["energy_bandpassname"], rows["access_url"])])
+    if not keep.any():
+        raise ValueError(f"no {product} file in band {band} (tile {tile_id})")
+    _download_cutout(cutout_url(rows["access_url"][keep][0], coord, size), path)
+    return path
+
+
+def mer_psf_stamps(coord, band, label, images):
+    """PSF stamps near `coord` from the MER PSF files of one band, read from the cloud.
+
+    GRID-PSF    : PSF stamps placed on a regular grid, on the mosaic's own pixel grid (Euclid bands only).
+    CATALOG-PSF : one PSF stamp per catalogue source, packed into a smaller image.
+    Only the stamp tables and a few image rows are transferred (a few MB). Saved as
+    data/<label>_<band>_psf_stamps.fits with HDUs <PRODUCT>_STAMP (image) and <PRODUCT>_INFO (table row).
+    """
+    from astropy.wcs import WCS
+    path = data_path(f"{label}_{band}_psf_stamps.fits")
+    if path.exists():
+        return path
+    rows, tile_id = closest_tile(images, coord)
+    out = [fits.PrimaryHDU()]
+    total = 0
+    for product in ("GRID-PSF", "CATALOG-PSF"):
+        keep = np.array([(str(b) == band) and (f"_{product}-" in str(url))
+                         for b, url in zip(rows["energy_bandpassname"], rows["access_url"])])
+        if not keep.any():
+            continue
+        key = url_to_key(rows["access_url"][keep][0])
+
+        def read(key=key, product=product):
+            with _s3().open(f"{S3_BUCKET}/{key}", "rb", block_size=2**18) as remote:
+                with fits.open(remote) as hdul:
+                    img_header = hdul[1].header
+                    info = Table(hdul[2].data)
+                    half = int(img_header["STMPSIZE"]) // 2
+                    if product == "GRID-PSF":       # x, y: stamp centres in mosaic pixels (FITS 1-based)
+                        x0, y0 = WCS(img_header).world_to_pixel(coord)
+                        best = int(np.argmin(np.hypot(info["x"] - 1 - x0, info["y"] - 1 - y0)))
+                        cx, cy = info["x"][best] - 1, info["y"][best] - 1
+                    else:                          # RA, Dec of the source; x_center, y_center in the stamp image
+                        sep = SkyCoord(info["RA"], info["Dec"], unit="deg").separation(coord)
+                        best = int(np.argmin(sep))
+                        cx, cy = info["x_center"][best] - 1, info["y_center"][best] - 1
+                    ix, iy = int(round(float(cx))), int(round(float(cy)))
+                    stamp = np.array(hdul[1].section[iy - half:iy + half + 1, ix - half:ix + half + 1], dtype=np.float32)
+                    sent = _transferred(remote)
+            return stamp, info[best:best + 1], img_header, sent
+        stamp, row, img_header, sent = retry(read, what=f"reading {product} of band {band}")
+        total += sent
+        name = product.replace("-", "_")
+        hdr = fits.Header()
+        for k in ("STMPSIZE", "FWHM", "EXTNAME"):
+            if k in img_header:
+                hdr[k if k != "EXTNAME" else "SRCEXT"] = (img_header[k], img_header.comments[k])
+        hdr["SRCFILE"] = key.split("/")[-1][:68]
+        out.append(fits.ImageHDU(stamp, header=hdr, name=f"{name}_STAMP"))
+        out.append(fits.BinTableHDU(row, name=f"{name}_INFO"))
+    out[0].header["XFERMB"] = (round(total / 1e6, 2), "MB transferred to make this file")
+    tmp = path.with_name("tmp_" + path.name)
+    fits.HDUList(out).writeto(tmp, overwrite=True)
+    tmp.rename(path)
+    print(f"saved {path.name} (read {total / 1e6:.1f} MB from the cloud)")
+    return path
+
+
+# --- single exposures (calibrated and raw) and SIR frames -----------------------
+
+def _wcs_free_header(header):
+    """Copy of an image header without size and WCS keywords (they are rewritten for a cutout)."""
+    import re
+    drop = re.compile(r"^(NAXIS\d*|BITPIX|XTENSION|PCOUNT|GCOUNT|EXTEND|SIMPLE|BZERO|BSCALE|WCSAXES|"
+                      r"CRPIX\d|CRVAL\d|CDELT\d|CTYPE\d|CUNIT\d|CD\d_\d|PC\d_\d|PV\d_\d+|LONPOLE|LATPOLE|"
+                      r"RADESYS|EQUINOX|CHECKSUM|DATASUM)$")
+    new = fits.Header()
+    for card in header.cards:
+        if card.keyword in ("", "COMMENT", "HISTORY") or drop.match(card.keyword):
+            continue
+        try:
+            new.append(card)
+        except Exception:
+            pass
+    return new
+
+
+def calibrated_frame_piece(coord, size, label, frames, band, bin_factor=8):
+    """A small piece of one calibrated single exposure (all its layers), read from the cloud.
+
+    frames : table from calibrated_frames() (VIS quadrant frames or NISP frames)
+    band   : 'VIS', or 'Y', 'J', 'H' for NISP
+    Only the longest exposures are used. Their files are searched in parallel (each file must be read
+    header by header to find the detector that holds `coord`); the first one found is kept. Saved as
+    data/<label>_<band>_calframe_<size>as.fits with: PRIMARY (the exposure's primary header),
+    <det>.SCI, <det>.RMS and <det>.FLG (VIS) or <det>.DQ (NISP) cutouts with WCS, and
+    <det>.SCI_BIN<bin_factor> (the whole detector, binned bin_factor x bin_factor, for an overview).
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from astropy.nddata import Cutout2D
+    from astropy.wcs import WCS
+    path = data_path(f"{label}_{band}_calframe_{size.to_value(u.arcsec):.0f}as.fits")
+    if path.exists():
+        return path
+    rows = frames[(frames["dataproduct_subtype"] == "science") & (frames["energy_bandpassname"] == band)]
+    keys = sorted({url_to_key(url) for url in rows["access_url"]})
+    s3 = _s3()
+    exptimes = {}                                    # primary headers first: exposure times
+    for key in keys:
+        with s3.open(f"{S3_BUCKET}/{key}", "rb", block_size=2**16) as remote:
+            exptimes[key] = float(_primary_header(remote).get("EXPTIME", 0))
+    found = threading.Event()
+
+    def scan(key):
+        with s3.open(f"{S3_BUCKET}/{key}", "rb", block_size=2**16) as remote:
+            with fits.open(remote, lazy_load_hdus=True) as hdul:
+                primary = hdul[0].header
+                for hdu in hdul:
+                    if found.is_set():                   # another file already had it
+                        return None
+                    if not hdu.name.endswith(".SCI") or int(hdu.header.get("NAXIS", 0)) != 2:
+                        continue
+                    wcs = WCS(hdu.header)
+                    x, y = wcs.world_to_pixel(coord)
+                    ny, nx = hdu.header["NAXIS2"], hdu.header["NAXIS1"]
+                    if not (40 < x < nx - 40 and 40 < y < ny - 40):
+                        continue
+                    found.set()
+                    det = hdu.name[:-4]
+                    out = [fits.PrimaryHDU(header=_wcs_free_header(primary))]
+                    flag_name = f"{det}.DQ" if det.startswith("DET") else f"{det}.FLG"   # NISP: DQ, VIS: FLG
+                    for name in (f"{det}.SCI", f"{det}.RMS", flag_name):
+                        layer = hdul[name]
+                        cut = Cutout2D(layer.section, coord, size, wcs=wcs)
+                        data = cut.data.astype(np.int64 if name == flag_name else np.float32)
+                        hdr = _wcs_free_header(layer.header)
+                        hdr.update(cut.wcs.to_header(relax=True))
+                        out.append(fits.ImageHDU(data, header=hdr, name=name))
+                    full = np.asarray(hdul[f"{det}.SCI"].data, dtype=np.float32)
+                    by, bx = (ny // bin_factor) * bin_factor, (nx // bin_factor) * bin_factor
+                    binned = np.nanmean(full[:by, :bx].reshape(by // bin_factor, bin_factor,
+                                                               bx // bin_factor, bin_factor), axis=(1, 3))
+                    bhdr = fits.Header()
+                    bhdr["BINFACT"] = (bin_factor, "pixels per side averaged into one")
+                    bhdr["CUTX"] = (float(x), "0-based x of the target in the full detector")
+                    bhdr["CUTY"] = (float(y), "0-based y of the target in the full detector")
+                    out.append(fits.ImageHDU(binned.astype(np.float32), header=bhdr,
+                                             name=f"{det}.SCI_BIN{bin_factor}"))
+                    out[0].header["SRCFILE"] = (key.split("/")[-1][:68], "source exposure file")
+                    out[0].header["DETECTOR"] = (det, "detector or quadrant that holds the target")
+                    out[0].header["FILEGB"] = (round(remote.size / 1e9, 3), "size of the full file (GB)")
+                    out[0].header["XFERMB"] = (round(_transferred(remote) / 1e6, 2), "MB transferred from this file")
+                    return fits.HDUList(out)
+        return None
+
+    longest = [k for k in keys if exptimes[k] == max(exptimes.values())]
+    with ThreadPoolExecutor(max_workers=len(longest)) as pool:
+        results = list(pool.map(lambda k: retry(scan, k, what=f"reading {k.split('/')[-1]}"), longest))
+    result = next((r for r in results if r is not None), None)
+    if result is None:
+        raise ValueError(f"no {band} exposure of the longest exposure time has this position on a detector")
+    tmp = path.with_name("tmp_" + path.name)
+    result.writeto(tmp, overwrite=True)
+    tmp.rename(path)
+    print(f"saved {path.name} (read {result[0].header['XFERMB']} MB of a {result[0].header['FILEGB']} GB file)")
+    return path
+
+
+def raw_frame_piece(calframe_path, label, bin_factor=8, piece=256):
+    """The raw (Level-1) data of the same exposure and detector as a calibrated_frame_piece() file.
+
+    The raw file is found by matching the observation, pointing and exposure numbers in the primary
+    headers. Saved as data/<label>_<band>_raw_piece.fits with PRIMARY (the raw primary header),
+    <det>_BIN<bin_factor> (whole raw detector, binned) and <det>_CORNER (a piece x piece corner at full
+    resolution, the corner at array index [0, 0]).
+    """
+    path = data_path(f"{label}_raw_piece.fits")
+    if path.exists():
+        return path
+    with fits.open(calframe_path) as cal:
+        ph = cal[0].header
+        det = ph["DETECTOR"]
+    obs_id, ptgid, expnum = int(ph["OBS_ID"]), int(ph["PTGID"]), int(ph["EXPNUM"])
+    instrument = "VIS" if str(ph.get("INSTRUME", "")).strip().upper().startswith("VIS") else "NISP"
+    s3 = _s3()
+    candidates = sorted(k.split(f"{S3_BUCKET}/", 1)[1]
+                        for k in retry(s3.ls, f"{S3_BUCKET}/q1/RAW/{obs_id}", what="S3 listing")
+                        if f"EUC_LE1_{instrument}-" in k)
+    raw_ext = det if instrument == "VIS" else f"{det}.SCI"
+    for key in candidates:
+        with s3.open(f"{S3_BUCKET}/{key}", "rb", block_size=2**16) as remote:
+            rh = _primary_header(remote)
+            if int(rh.get("PTGID", -1)) != ptgid or int(rh.get("EXPNUM", -1)) != expnum:
+                continue
+
+        def read(key=key):
+            with s3.open(f"{S3_BUCKET}/{key}", "rb", block_size=2**16) as remote:
+                with fits.open(remote, lazy_load_hdus=True) as hdul:
+                    primary = hdul[0].header
+                    layer = hdul[raw_ext]
+                    full = np.asarray(layer.data, dtype=np.float32)
+                    lhdr = _wcs_free_header(layer.header)
+                    sent, size = _transferred(remote), remote.size
+            ny, nx = full.shape
+            by, bx = (ny // bin_factor) * bin_factor, (nx // bin_factor) * bin_factor
+            binned = full[:by, :bx].reshape(by // bin_factor, bin_factor, bx // bin_factor, bin_factor).mean(axis=(1, 3))
+            out = [fits.PrimaryHDU(header=_wcs_free_header(primary))]
+            bh = lhdr.copy()
+            bh["BINFACT"] = (bin_factor, "pixels per side averaged into one")
+            bh["FULLNX"], bh["FULLNY"] = (nx, "width of the full raw array"), (ny, "height of the full raw array")
+            out.append(fits.ImageHDU(binned.astype(np.float32), header=bh, name=f"{raw_ext}_BIN{bin_factor}"))
+            out.append(fits.ImageHDU(full[:piece, :piece].astype(np.float32), header=lhdr, name=f"{raw_ext}_CORNER"))
+            out[0].header["SRCFILE"] = (key.split("/")[-1][:68], "raw file")
+            out[0].header["FILEGB"] = (round(size / 1e9, 3), "size of the full file (GB)")
+            out[0].header["XFERMB"] = (round(sent / 1e6, 2), "MB transferred")
+            return fits.HDUList(out)
+        result = retry(read, what=f"reading {key.split('/')[-1]}")
+        tmp = path.with_name("tmp_" + path.name)
+        result.writeto(tmp, overwrite=True)
+        tmp.rename(path)
+        print(f"saved {path.name} (read {result[0].header['XFERMB']} MB of a {result[0].header['FILEGB']} GB file)")
+        return path
+    raise ValueError(f"no raw file matches observation {obs_id}, pointing {ptgid}, exposure {expnum}")
+
+
+def sir_frame_piece(coord, label, obs_id, size_pix=400):
+    """A piece of one SIR science frame (a background-subtracted, dispersed NISP grism image).
+
+    Uses the first red-grism frame in SIR/<obs_id>/ and the detector whose WCS contains `coord`.
+    Saved as data/<label>_sir_frame_piece.fits with PRIMARY, <det>.SCI, <det>.VAR and <det>.DQ
+    pieces of size_pix x size_pix pixels (the DQ header keeps the file's own MSK_FLAG_* bit definitions).
+    """
+    from astropy.wcs import WCS
+    path = data_path(f"{label}_sir_frame_piece.fits")
+    if path.exists():
+        return path
+    s3 = _s3()
+    keys = sorted(k.split(f"{S3_BUCKET}/", 1)[1]
+                  for k in retry(s3.ls, f"{S3_BUCKET}/q1/SIR/{obs_id}", what="S3 listing") if "_RGS" in k)
+    key = keys[0]
+
+    def read():
+        with s3.open(f"{S3_BUCKET}/{key}", "rb", block_size=2**16) as remote:
+            with fits.open(remote, lazy_load_hdus=True) as hdul:
+                primary = hdul[0].header
+                for hdu in hdul:
+                    if not hdu.name.endswith(".SCI"):
+                        continue
+                    x, y = WCS(hdu.header).world_to_pixel(coord)
+                    n = hdu.header["NAXIS1"]
+                    if 0 <= x < n and 0 <= y < hdu.header["NAXIS2"]:
+                        break
+                else:
+                    hdu = hdul["DET11.SCI"]
+                    x = y = hdu.header["NAXIS1"] / 2
+                det = hdu.name[:-4]
+                half = size_pix // 2
+                x0 = int(np.clip(round(float(x)) - half, 0, hdu.header["NAXIS1"] - size_pix))
+                y0 = int(np.clip(round(float(y)) - half, 0, hdu.header["NAXIS2"] - size_pix))
+                out = [fits.PrimaryHDU(header=_wcs_free_header(primary))]
+                for name in (f"{det}.SCI", f"{det}.VAR", f"{det}.DQ"):
+                    layer = hdul[name]
+                    data = np.asarray(layer.section[y0:y0 + size_pix, x0:x0 + size_pix])
+                    data = data.astype(np.int64 if name.endswith(".DQ") else np.float32)
+                    hdr = _wcs_free_header(layer.header)
+                    hdr["X0"], hdr["Y0"] = (x0, "0-based x of this piece in the detector"), (y0, "0-based y")
+                    out.append(fits.ImageHDU(data, header=hdr, name=name))
+                out[0].header["SRCFILE"] = (local_name(key)[:68], "SIR science frame")
+                out[0].header["DETECTOR"] = (det, "detector of this piece")
+                out[0].header["FILEGB"] = (round(remote.size / 1e9, 3), "size of the full file (GB)")
+                out[0].header["XFERMB"] = (round(_transferred(remote) / 1e6, 2), "MB transferred")
+                return fits.HDUList(out)
+    result = retry(read, what=f"reading {key.split('/')[-1]}")
+    tmp = path.with_name("tmp_" + path.name)
+    result.writeto(tmp, overwrite=True)
+    tmp.rename(path)
+    print(f"saved {path.name} (read {result[0].header['XFERMB']} MB of a {result[0].header['FILEGB']} GB file)")
+    return path
+
+
+def remote_table_extension(key, ext, filename):
+    """Copy one table extension (plus the primary header) of a FITS file in the bucket to data/<filename>.
+
+    Used for the per-exposure VIS/NISP catalogues, whose files hold one table per detector.
+    """
+    path = data_path(filename)
+    if path.exists():
+        return path
+
+    def read():
+        with _s3().open(f"{S3_BUCKET}/{key}", "rb", block_size=2**18) as remote:
+            with fits.open(remote, lazy_load_hdus=True) as hdul:
+                primary = fits.PrimaryHDU(header=_wcs_free_header(hdul[0].header))
+                table = fits.BinTableHDU(data=hdul[ext].data.copy(), header=hdul[ext].header.copy())
+                primary.header["SRCFILE"] = (key.split("/")[-1][:68], "source catalogue file")
+                primary.header["SRCEXT"] = (ext, "extension copied")
+                primary.header["XFERMB"] = (round(_transferred(remote) / 1e6, 2), "MB transferred")
+        return fits.HDUList([primary, table])
+    result = retry(read, what=f"reading {key.split('/')[-1]}")
+    tmp = path.with_name("tmp_" + path.name)
+    result.writeto(tmp, overwrite=True)
+    tmp.rename(path)
+    print(f"saved {path.name}")
+    return path
+
+
+def bucket_file(key, max_mb=20):
+    """Download (once) a whole small file from the bucket into data/ (name made OS-safe); refuses files > max_mb."""
+    path = data_path(local_name(key))
+    if path.exists():
+        return path
+    size = retry(_s3().size, f"{S3_BUCKET}/{key}", what="S3 size")
+    if size > max_mb * 1e6:
+        raise ValueError(f"{key} is {size / 1e6:.0f} MB; use a partial read instead")
+    from urllib.parse import quote
+    return download(S3_HTTPS_URL + quote(key), path)
+
+
+def smallest_file(prefix, contains=""):
+    """Bucket key of the smallest file in a folder whose name contains `contains`."""
+    entries = retry(_s3().ls, f"{S3_BUCKET}/{prefix}", detail=True, what="S3 listing")
+    entries = [e for e in entries if e.get("type") == "file" and contains in e["name"]]
+    best = min(entries, key=lambda e: (e["size"], e["name"]))
+    return best["name"].split(f"{S3_BUCKET}/", 1)[1]
+
+
+# --- VMPZ visibility masks and the HATS catalogue --------------------------------
+
+def vmpz_index(tile):
+    """One row per VMPZ HEALPix mask file of a tile: type, filter and INFO keyword (from the headers).
+
+    Reads only the primary headers (~64 small requests). Saved as data/vmpz_<tile>_index.ecsv.
+    """
+    def make():
+        s3 = _s3()
+        rows = []
+        for folder in ("VMPZ_HEALPIX_BIT_MASK", "VMPZ_HEALPIX_COVERAGE_MASK", "VMPZ_HEALPIX_DEPTH_MAP",
+                       "VMPZ_HEALPIX_FOOTPRINT_MASK", "VMPZ_HEALPIX_INFO_MAP"):
+            entries = retry(s3.ls, f"{S3_BUCKET}/q1/VMPZ/{folder}/{tile}", detail=True, what="S3 listing")
+            for entry in entries:
+                key = entry["name"].split(f"{S3_BUCKET}/", 1)[1]
+                with s3.open(f"{S3_BUCKET}/{key}", "rb", block_size=2**15) as remote:
+                    h = _primary_header(remote)
+                rows.append((folder.replace("VMPZ_HEALPIX_", ""), str(h.get("INSTRUME", "")).strip(),
+                             str(h.get("FILTER", "")).strip(), str(h.get("INFO", "")).strip(),
+                             int(entry["size"]), key))
+        return Table(rows=rows, names=("product", "instrument", "filter", "info", "size_bytes", "key"))
+    return cached_table(f"vmpz_{tile}_index.ecsv", make)
+
+
+def read_healpix_partial(path):
+    """PIXEL, WEIGHT columns and the HEALPix header (NSIDE, ORDERING, ...) of a VMPZ partial-map file."""
+    with fits.open(path) as hdul:
+        hdu = hdul[1]
+        return np.asarray(hdu.data["PIXEL"]), np.asarray(hdu.data["WEIGHT"]), hdu.header, hdul[0].header
+
+
+def hats_metadata():
+    """Small metadata files of IRSA's merged-objects HATS catalogue (Q1), saved in data/.
+
+    Returns a dict with paths to: properties (text), partition_info (csv), skymap (HEALPix counts, FITS)
+    and columns (data/euclid_q1_hats_columns.ecsv, the Parquet schema: column name and type).
+    """
+    base = f"{HATS_PREFIX}/euclid_q1_merged_objects-hats"
+    paths = {
+        "properties": download(S3_HTTPS_URL + base + "/hats.properties", data_path("euclid_q1_hats.properties")),
+        "partition_info": download(S3_HTTPS_URL + base + "/partition_info.csv",
+                                   data_path("euclid_q1_hats_partition_info.csv")),
+        "skymap": download(S3_HTTPS_URL + base + "/skymap.fits", data_path("euclid_q1_hats_skymap.fits")),
+    }
+
+    def make():
+        import pyarrow.parquet as pq
+        schema = retry(lambda: pq.read_schema(f"{S3_BUCKET}/{base}/dataset/_common_metadata", filesystem=_s3()),
+                       what="reading the HATS schema")
+        return Table({"column": [f.name for f in schema], "type": [str(f.type) for f in schema]})
+    cached_table("euclid_q1_hats_columns.ecsv", make)
+    paths["columns"] = data_path("euclid_q1_hats_columns.ecsv")
+    return paths

@@ -38,3 +38,4 @@ dependencies:
   - pip:
       - roman_datamodels==1.2.0
       - lsdb==0.12.0          # reader for HATS catalogues (rubin_dp2)
+      - healsparse==1.16.0    # Rubin survey property maps (rubin_dp2/00)
